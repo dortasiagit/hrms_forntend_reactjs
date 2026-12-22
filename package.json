@@ -1,0 +1,30 @@
+{
+  "name": "hrms-frontend-js",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Xentra People HRMS frontend built with React + Vite (pure JavaScript, no TypeScript)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4300"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^13.1.0",
+    "axios": "^1.7.9",
+    "date-fns": "^4.1.0",
+    "exceljs": "^4.4.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.469.0",
+    "quill": "^2.0.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.1.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "sass": "^1.83.4",
+    "vite": "^6.0.7"
+  }
+}
