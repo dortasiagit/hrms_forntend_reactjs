@@ -89,25 +89,34 @@ export default function PayrollPage() {
             <thead>
               <tr>
                 <th>Employee</th>
-                <th>Basic</th>
-                <th>OT Pay</th>
-                <th>Calculated Net</th>
+                <th>Gross</th>
+                <th>Emp CPF / SHG</th>
+                <th>Er CPF / Levy / SDL</th>
+                <th>Employer Cost</th>
                 <th>Net Payable</th>
                 <th>Paid / Balance</th>
-                <th>Status</th>
+                <th>Flags / Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {items.map((p) => (
                 <tr key={p.id}>
-                  <td><strong>{p.employee_name || p.employee_id}</strong></td>
-                  <td>SGD {Number(p.basic_salary).toFixed(2)}</td>
-                  <td>SGD {Number(p.ot_pay).toFixed(2)} ({p.ot_hours}h)</td>
-                  <td>SGD {Number(p.calculated_net).toFixed(2)}</td>
+                  <td><strong>{p.employee_name || p.employee_id}</strong><div className="xp-muted" style={{ fontSize: 11 }}>{p.residency_snapshot || '—'}</div></td>
+                  <td>SGD {Number(p.gross_earnings || p.basic_salary).toFixed(2)}</td>
+                  <td>{Number(p.employee_cpf || 0).toFixed(2)} / {Number(p.shg_deduction || 0).toFixed(2)}</td>
+                  <td>{Number(p.employer_cpf || 0).toFixed(2)} / {Number(p.foreign_worker_levy || 0).toFixed(2)} / {Number(p.employer_sdl || 0).toFixed(2)}</td>
+                  <td><strong>SGD {Number(p.employer_payroll_cost || 0).toFixed(2)}</strong></td>
                   <td><strong>SGD {Number(p.net_payable).toFixed(2)}</strong>{p.override_amount != null && <div className="xp-muted" style={{ fontSize: 11 }}>Overridden</div>}</td>
-                  <td>SGD {Number(p.paid_amount).toFixed(2)} / {Number(p.outstanding_balance).toFixed(2)}</td>
-                  <td><Badge tone={p.payment_status === 'paid' ? 'success' : p.payment_status === 'partial' ? 'warning' : 'neutral'}>{p.payment_status}</Badge></td>
+                  <td>{Number(p.paid_amount).toFixed(2)} / {Number(p.outstanding_balance).toFixed(2)}</td>
+                  <td>
+                    <div className="xp-stack" style={{ gap: 4 }}>
+                      <Badge tone={p.payment_status === 'paid' ? 'success' : p.payment_status === 'partial' ? 'warning' : 'neutral'}>{p.payment_status}</Badge>
+                      {Array.isArray(p.statutory_flags) && p.statutory_flags.length > 0 && (
+                        <Badge tone="danger">{p.statutory_flags.length} flag(s)</Badge>
+                      )}
+                    </div>
+                  </td>
                   <td>
                     <div className="xp-row" style={{ gap: 6 }}>
                       <Button size="sm" variant="secondary" onClick={() => { setOverrideModal(p); setOverrideAmount(String(p.net_payable)); }}>
@@ -122,7 +131,7 @@ export default function PayrollPage() {
                   </td>
                 </tr>
               ))}
-              {items.length === 0 && <tr><td colSpan={8} style={{ textAlign: 'center', color: '#6b7280', padding: 28 }}>Click &ldquo;Calculate Run&rdquo; to generate payroll items for this month.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={9} style={{ textAlign: 'center', color: '#6b7280', padding: 28 }}>Click &ldquo;Calculate Run&rdquo; to generate payroll items for this month.</td></tr>}
             </tbody>
           </table>
         </div>

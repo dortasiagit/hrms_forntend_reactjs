@@ -1,5 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
+
+const AVATAR_GRADIENTS = [
+  'linear-gradient(135deg, #0a84ff, #2563eb)',
+  'linear-gradient(135deg, #0ea5e9, #0284c7)',
+  'linear-gradient(135deg, #10b981, #059669)',
+  'linear-gradient(135deg, #6366f1, #4f46e5)',
+  'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+  'linear-gradient(135deg, #f59e0b, #d97706)',
+  'linear-gradient(135deg, #ec4899, #db2777)',
+];
+
+function getAvatarGradient(name = '') {
+  let hash = 0;
+  const s = String(name);
+  for (let i = 0; i < s.length; i++) {
+    hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+}
 
 export function Button({
   children,
@@ -113,6 +132,15 @@ export function Card({ children, className = '', title, subtitle, action }) {
 }
 
 export function Modal({ open, onClose, title, subtitle, children, width = 520 }) {
+  useEffect(() => {
+    if (!open || !onClose) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div className="xp-modal-backdrop" onClick={onClose}>
@@ -139,6 +167,15 @@ export function Modal({ open, onClose, title, subtitle, children, width = 520 })
 }
 
 export function Drawer({ open, onClose, title, subtitle, children, width = 520 }) {
+  useEffect(() => {
+    if (!open || !onClose) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div className="xp-modal-backdrop xp-modal-backdrop--drawer" onClick={onClose}>
@@ -188,7 +225,7 @@ export function Avatar({ name = '?', src, size = 36, color }) {
         width: size,
         height: size,
         fontSize: Math.round(size * 0.36),
-        background: color || 'linear-gradient(135deg, #007aff, #3b82f6)',
+        background: color || getAvatarGradient(name),
       }}
     >
       {initials || '?'}

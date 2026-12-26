@@ -27,7 +27,7 @@ function LiveSitesMap({ sites }) {
         fillOpacity: 0.9,
       })
         .addTo(map)
-        .bindPopup(`<strong>${s.name}</strong><br/>${s.activeCount} active on site`);
+        .bindPopup(`<strong>${s.name}</strong><br/>${s.assignedCount || 0} assigned · ${s.activeCount || 0} on site`);
       markers.push(m);
     });
     if (validSites.length > 0) {
@@ -118,11 +118,43 @@ export default function HomePage() {
           action={<Link to="/dashboard/sites" className="xp-auth-link">View all</Link>}
         >
           <LiveSitesMap sites={data?.liveSites || []} />
-          <div className="xp-stack" style={{ marginTop: 12, gap: 8 }}>
+          <div className="xp-stack" style={{ marginTop: 12, gap: 10 }}>
             {(data?.liveSites || []).slice(0, 4).map((s) => (
-              <div key={s.id} className="xp-row-between" style={{ fontSize: 13 }}>
-                <span className="xp-row"><MapPin size={14} color="#007aff" /> <strong>{s.name}</strong></span>
-                <Badge tone={s.activeCount > 0 ? 'success' : 'neutral'}>{s.activeCount} active</Badge>
+              <div key={s.id} style={{ paddingBottom: 8, borderBottom: '1px solid #f1f5f9' }}>
+                <div className="xp-row-between" style={{ fontSize: 13 }}>
+                  <span className="xp-row"><MapPin size={14} color="#007aff" /> <strong>{s.name}</strong></span>
+                  <div className="xp-row" style={{ gap: 6 }}>
+                    <Badge tone="neutral">{s.assignedCount || 0} assigned</Badge>
+                    <Badge tone={s.activeCount > 0 ? 'success' : 'neutral'}>{s.activeCount || 0} active</Badge>
+                  </div>
+                </div>
+                {(s.assignedEmployees || []).length > 0 && (
+                  <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                    {s.assignedEmployees.slice(0, 6).map((emp) => (
+                      <span
+                        key={emp.id}
+                        className="xp-row"
+                        style={{
+                          gap: 4,
+                          fontSize: 11.5,
+                          background: emp.onSiteNow ? '#ecfdf5' : '#f8fafc',
+                          border: `1px solid ${emp.onSiteNow ? '#bbf7d0' : '#e2e8f0'}`,
+                          color: emp.onSiteNow ? '#065f46' : '#334155',
+                          padding: '2px 8px 2px 3px',
+                          borderRadius: 999,
+                        }}
+                      >
+                        <Avatar name={emp.name} src={emp.avatar} size={18} />
+                        <span>{emp.name}</span>
+                      </span>
+                    ))}
+                    {s.assignedEmployees.length > 6 && (
+                      <span className="xp-muted" style={{ fontSize: 11.5 }}>
+                        +{s.assignedEmployees.length - 6} more
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
             {(!data?.liveSites || data.liveSites.length === 0) && (
@@ -132,20 +164,107 @@ export default function HomePage() {
         </Card>
 
         <Card title="Daily Attendance Overview" subtitle="Check-ins over the past 7 days">
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, height: 190, paddingTop: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, height: 210, paddingTop: 12 }}>
             {(data?.weeklyAttendance || []).map((day) => {
-              const pct = Math.max(6, Math.round((day.present / maxPresent) * 100));
+              const pct = day.present > 0 ? Math.max(12, Math.round((day.present / maxPresent) * 100)) : 4;
               return (
-                <div key={day.date} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }}>
-                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#374151' }}>{day.present}</span>
-                  <div style={{ width: '100%', maxWidth: 42, height: `${pct}%`, background: 'linear-gradient(180deg, #007aff, #60a5fa)', borderRadius: '8px 8px 4px 4px' }} />
-                  <span style={{ fontSize: 11.5, color: '#6b7280' }}>{day.label}</span>
+                <div key={day.date} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, height: '100%' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: day.present > 0 ? '#0f172a' : '#94a3b8', fontVariantNumeric: 'tabular-nums' }}>
+                    {day.present}
+                  </span>
+                  <div className="xp-bar-track">
+                    <div
+                      className="xp-bar-fill"
+                      style={{
+                        height: `${pct}%`,
+                        opacity: day.present > 0 ? 1 : 0.3,
+                      }}
+                    />
+                  </div>
+                  <span style={{ fontSize: 11.5, fontWeight: 500, color: '#64748b' }}>{day.label}</span>
                 </div>
               );
             })}
           </div>
         </Card>
       </div>
+
+      <Card
+        title="Employee Site Allocation"
+        subtitle="See which site each employee is assigned to and their live check-in status today."
+        action={
+          <div className="xp-row" style={{ gap: 12 }}>
+            <Link to="/dashboard/employees" className="xp-auth-link">Assign in Employees</Link>
+            <Link to="/dashboard/attendance" className="xp-auth-link">Attendance</Link>
+          </div>
+        }
+      >
+        <div className="xp-table-wrap" style={{ border: 'none' }}>
+          <table className="xp-table">
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Department / Role</th>
+                <th>Assigned Site</th>
+                <th>Today</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.employeeLocations || []).map((emp) => (
+                <tr key={emp.id}>
+                  <td>
+                    <div className="xp-row">
+                      <Avatar name={emp.name} src={emp.avatar} size={30} />
+                      <div>
+                        <strong style={{ display: 'block', color: '#0f172a', fontSize: 13.5 }}>{emp.name}</strong>
+                        <span className="xp-muted" style={{ fontSize: 11.5 }}>{emp.id}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div style={{ fontSize: 13 }}>{emp.department || 'Unassigned'}</div>
+                    <div className="xp-muted" style={{ fontSize: 11.5 }}>{emp.role || '—'}</div>
+                  </td>
+                  <td>
+                    {(emp.assignedSites || []).length > 0 ? (
+                      <div className="xp-row" style={{ gap: 4, flexWrap: 'wrap' }}>
+                        {emp.assignedSites.map((s) => (
+                          <Badge key={s.id} tone="primary">
+                            <MapPin size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
+                            {s.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <Badge tone="neutral">Unassigned</Badge>
+                    )}
+                  </td>
+                  <td>
+                    {emp.attendanceStatus === 'on_site' ? (
+                      <Badge tone="success">
+                        On Site{emp.todaySite ? ` · ${emp.todaySite}` : ''}
+                      </Badge>
+                    ) : emp.attendanceStatus === 'completed' ? (
+                      <Badge tone="neutral">
+                        Completed{emp.todaySite ? ` · ${emp.todaySite}` : ''}
+                      </Badge>
+                    ) : (
+                      <Badge tone="warning">Not Checked In</Badge>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {(!data?.employeeLocations || data.employeeLocations.length === 0) && (
+                <tr>
+                  <td colSpan={4} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>
+                    No employees found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       <div className="xp-grid-3">
         <Card title="Employees by Category" subtitle="Residency & work pass breakdown">

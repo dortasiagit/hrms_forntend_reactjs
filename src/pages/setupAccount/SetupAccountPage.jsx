@@ -6,11 +6,11 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Input, Select } from '../../components/ui/UIKit.jsx';
 
 const STEPS = [
-  { key: 'company', label: 'Company Details' },
-  { key: 'personal-details', label: 'Personal Details' },
+  { key: 'company_details', label: 'Company Details' },
+  { key: 'personal_details', label: 'Personal Details' },
   { key: 'employees', label: 'Team Size' },
-  { key: 'social-media', label: 'Social Links' },
-  { key: 'upload-profile-pic', label: 'Logo & Avatar' },
+  { key: 'social_media', label: 'Social Links' },
+  { key: 'profile_pictures', label: 'Logo & Avatar' },
   { key: 'terms', label: 'Terms & Conditions' },
 ];
 
@@ -22,8 +22,8 @@ export default function SetupAccountPage() {
 
   const [company, setCompany] = useState({ name: '', legalName: '', sector: 'Technology', mobile: '', foundedDate: '' });
   const [personal, setPersonal] = useState({ firstName: '', lastName: '', designation: '', nationality: 'Singapore', mobile: '', dateOfBirth: '', gender: 'Prefer not to say' });
-  const [employeeCount, setEmployeeCount] = useState('1-10');
-  const [links, setLinks] = useState({ linkedin: '', website: '', twitter: '' });
+  const [employeeCount, setEmployeeCount] = useState('10');
+  const [links, setLinks] = useState({ linkedin: '', x: '', instagram: '', facebook: '', youtube: '' });
   const [logoUrl, setLogoUrl] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [accepted, setAccepted] = useState(false);
@@ -38,9 +38,9 @@ export default function SetupAccountPage() {
           legalName: d.company.legalName || '',
           sector: d.company.sector || 'Technology',
           mobile: d.company.mobile || '',
-          foundedDate: d.company.foundedDate || '',
+          foundedDate: d.company.foundedDate ? String(d.company.foundedDate).slice(0, 10) : '',
         });
-        if (d.company.employeeCount) setEmployeeCount(d.company.employeeCount);
+        if (d.company.employeeCount != null) setEmployeeCount(String(d.company.employeeCount));
         if (d.company.logoUrl) setLogoUrl(d.company.logoUrl);
       }
       if (d.profile) {
@@ -50,10 +50,15 @@ export default function SetupAccountPage() {
           designation: d.profile.designation || '',
           nationality: d.profile.nationality || 'Singapore',
           mobile: d.profile.mobile || '',
-          dateOfBirth: d.profile.dateOfBirth || '',
+          dateOfBirth: d.profile.dateOfBirth ? String(d.profile.dateOfBirth).slice(0, 10) : '',
           gender: d.profile.gender || 'Prefer not to say',
         });
         if (d.profile.avatarUrl) setAvatarUrl(d.profile.avatarUrl);
+      }
+      if (Array.isArray(d.socialLinks) && d.socialLinks.length > 0) {
+        const nextLinks = { linkedin: '', x: '', instagram: '', facebook: '', youtube: '' };
+        d.socialLinks.forEach((l) => { if (l.platform in nextLinks) nextLinks[l.platform] = l.profileUrl || ''; });
+        setLinks(nextLinks);
       }
       const idx = STEPS.findIndex((s) => s.key === d.currentStep);
       if (idx >= 0) setStepIdx(idx);
@@ -67,9 +72,11 @@ export default function SetupAccountPage() {
       if (res?.success && res?.url) {
         setter(res.url);
         showToast('Uploaded successfully.', 'success');
+      } else {
+        showToast(res?.message || 'Upload failed.', 'error');
       }
-    } catch {
-      showToast('Upload failed.', 'error');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Upload failed.', 'error');
     }
   };
 
@@ -77,30 +84,37 @@ export default function SetupAccountPage() {
     e.preventDefault();
     setLoading(true);
     try {
+      let res;
       if (stepIdx === 0) {
-        const res = await api.post('/api/v1/hrms/onboarding/company', company);
-        if (!res.data?.success) return showToast(res.data?.message || 'Error saving company.', 'error');
+        res = await api.post('/api/v1/hrms/onboarding/company', company);
       } else if (stepIdx === 1) {
-        const res = await api.post('/api/v1/hrms/onboarding/personal-details', personal);
-        if (!res.data?.success) return showToast(res.data?.message || 'Error saving profile.', 'error');
+        res = await api.post('/api/v1/hrms/onboarding/personal-details', personal);
       } else if (stepIdx === 2) {
-        await api.post('/api/v1/hrms/onboarding/employees', { employeeCount });
+        res = await api.post('/api/v1/hrms/onboarding/employees', { employeeCount });
       } else if (stepIdx === 3) {
         const arr = Object.entries(links)
           .filter(([, url]) => url.trim())
           .map(([platform, profileUrl]) => ({ platform, profileUrl }));
-        await api.post('/api/v1/hrms/onboarding/social-links', { links: arr });
+        res = await api.post('/api/v1/hrms/onboarding/social-links', { links: arr });
       } else if (stepIdx === 4) {
-        await api.post('/api/v1/hrms/onboarding/profile-pictures', { companyLogoUrl: logoUrl, avatarUrl });
+        res = await api.post('/api/v1/hrms/onboarding/profile-pictures', { companyLogoUrl: logoUrl, avatarUrl });
       } else if (stepIdx === 5) {
         if (!accepted) return showToast('Please accept the Terms & Conditions.', 'warning');
-        await api.post('/api/v1/hrms/onboarding/complete', {});
+        res = await api.post('/api/v1/hrms/onboarding/complete', {});
+        if (!res.data?.success) return showToast(res.data?.message || 'Could not complete setup.', 'error');
         await hydrate();
         showToast('Setup complete! Welcome to Xentra People.', 'success');
         navigate('/dashboard');
         return;
       }
+
+      if (res && !res.data?.success) {
+        showToast(res.data?.message || 'Could not save this step.', 'error');
+        return;
+      }
       setStepIdx((i) => Math.min(STEPS.length - 1, i + 1));
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to save. Check backend terminal.', 'error');
     } finally {
       setLoading(false);
     }
@@ -170,31 +184,41 @@ export default function SetupAccountPage() {
           )}
 
           {stepIdx === 2 && (
-            <div className="xp-grid-2">
-              {['1-10', '11-50', '51-200', '201-500', '500+'].map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => setEmployeeCount(sz)}
-                  className="xp-card"
-                  style={{
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    borderColor: employeeCount === sz ? '#007aff' : '#e5e7eb',
-                    background: employeeCount === sz ? '#eff6ff' : '#fff',
-                  }}
-                >
-                  <strong style={{ fontSize: 16 }}>{sz} employees</strong>
-                </button>
-              ))}
+            <div className="xp-stack">
+              <div className="xp-grid-2">
+                {[
+                  { value: '10', label: '1–10 employees' },
+                  { value: '50', label: '11–50 employees' },
+                  { value: '200', label: '51–200 employees' },
+                  { value: '500', label: '201–500 employees' },
+                ].map((sz) => (
+                  <button
+                    key={sz.value}
+                    type="button"
+                    onClick={() => setEmployeeCount(sz.value)}
+                    className="xp-card"
+                    style={{
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      borderColor: String(employeeCount) === sz.value ? '#007aff' : '#e5e7eb',
+                      background: String(employeeCount) === sz.value ? '#eff6ff' : '#fff',
+                    }}
+                  >
+                    <strong style={{ fontSize: 16 }}>{sz.label}</strong>
+                  </button>
+                ))}
+              </div>
+              <Input id="exactCount" type="number" min="1" label="Or enter exact number of employees" value={employeeCount} onChange={(e) => setEmployeeCount(e.target.value)} />
             </div>
           )}
 
           {stepIdx === 3 && (
             <div className="xp-stack">
-              <Input id="web" label="Website" placeholder="https://company.com" value={links.website} onChange={(e) => setLinks({ ...links, website: e.target.value })} />
               <Input id="li" label="LinkedIn" placeholder="https://linkedin.com/company/..." value={links.linkedin} onChange={(e) => setLinks({ ...links, linkedin: e.target.value })} />
-              <Input id="tw" label="Twitter / X" placeholder="https://x.com/..." value={links.twitter} onChange={(e) => setLinks({ ...links, twitter: e.target.value })} />
+              <Input id="x" label="X (Twitter)" placeholder="https://x.com/..." value={links.x} onChange={(e) => setLinks({ ...links, x: e.target.value })} />
+              <Input id="ig" label="Instagram" placeholder="https://instagram.com/..." value={links.instagram} onChange={(e) => setLinks({ ...links, instagram: e.target.value })} />
+              <Input id="fb" label="Facebook" placeholder="https://facebook.com/..." value={links.facebook} onChange={(e) => setLinks({ ...links, facebook: e.target.value })} />
+              <Input id="yt" label="YouTube" placeholder="https://youtube.com/..." value={links.youtube} onChange={(e) => setLinks({ ...links, youtube: e.target.value })} />
             </div>
           )}
 

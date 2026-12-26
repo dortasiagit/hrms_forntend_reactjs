@@ -136,12 +136,18 @@ export default function EmployeeEditPage() {
 
       <Card title={activeCat.label}>
         <form onSubmit={handleSave} className="xp-grid-2">
-          {activeCat.fields.map((f) =>
-            f.options ? (
+          {activeCat.fields.map((f) => {
+            const isSg = (form.country_of_residence || '').trim().toLowerCase() === 'singapore';
+            const isCityInSg = f.key === 'city' && isSg;
+            const fieldLabel = isCityInSg ? 'Area / Estate (Optional)' : f.label;
+            const fieldPlaceholder = isCityInSg ? 'e.g. Woodlands, Tampines, Kaki Bukit' : undefined;
+            const fieldHint = isCityInSg ? 'Singapore is a city-state (no city required).' : undefined;
+
+            return f.options ? (
               <Select
                 key={f.key}
                 id={f.key}
-                label={f.label}
+                label={fieldLabel}
                 value={form[f.key] || ''}
                 onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
                 options={f.options}
@@ -150,13 +156,15 @@ export default function EmployeeEditPage() {
               <Input
                 key={f.key}
                 id={f.key}
-                label={f.label}
+                label={fieldLabel}
+                placeholder={fieldPlaceholder}
+                hint={fieldHint}
                 type={f.type || 'text'}
                 value={form[f.key] || ''}
                 onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
               />
-            )
-          )}
+            );
+          })}
         </form>
       </Card>
     </div>

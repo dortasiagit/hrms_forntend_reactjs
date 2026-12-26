@@ -1,24 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { Check, X, ShieldAlert, FileCheck2, Clock, History } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Check, X, ShieldAlert, FileCheck2, Clock, History, CalendarOff } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Card, Badge } from '../../components/ui/UIKit.jsx';
 
 export default function ApprovalsPage() {
   const { showToast } = useAuth();
-  const [tab, setTab] = useState('profile');
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') || 'leave';
+  const [tab, setTab] = useState(initialTab);
+  const [leaveReqs, setLeaveReqs] = useState([]);
   const [profileReqs, setProfileReqs] = useState([]);
   const [resetReqs, setResetReqs] = useState([]);
   const [corrections, setCorrections] = useState([]);
   const [audits, setAudits] = useState([]);
 
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t && ['leave', 'profile', 'resets', 'corrections', 'audit'].includes(t)) {
+      setTab(t);
+    }
+  }, [searchParams]);
+
   const load = async () => {
-    const [pRes, rRes, cRes, aRes] = await Promise.all([
+    const [lRes, pRes, rRes, cRes, aRes] = await Promise.all([
+      api.get('/api/v1/hrms/leave/requests').catch(() => ({ data: { requests: [] } })),
       api.get('/api/v1/hrms/profile-requests').catch(() => ({ data: { requests: [] } })),
       api.get('/api/v1/hrms/lifecycle/reset-requests').catch(() => ({ data: { requests: [] } })),
       api.get('/api/v1/hrms/v2/attendance/corrections').catch(() => ({ data: { corrections: [] } })),
       api.get('/api/v1/hrms/lifecycle/audit-events').catch(() => ({ data: { events: [] } })),
     ]);
+    setLeaveReqs(lRes.data?.requests || []);
     setProfileReqs(pRes.data?.requests || []);
     setResetReqs(rRes.data?.requests || []);
     setCorrections(cRes.data?.corrections || []);
@@ -26,6 +39,14 @@ export default function ApprovalsPage() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const decideLeave = async (id, decision, excessTreatment) => {
+    const res = await api.post(`/api/v1/hrms/leave/requests/${id}/decide`, { decision, excessTreatment });
+    if (res.data?.success) {
+      showToast(`Leave request ${decision}. Employee notified.`, 'success');
+      load();
+    } else showToast(res.data?.message || 'Action failed.', 'error');
+  };
 
   const decideProfile = async (id, decision) => {
     const res = await api.post(`/api/v1/hrms/profile-requests/${id}/decide`, { decision });
@@ -64,6 +85,9 @@ export default function ApprovalsPage() {
       </div>
 
       <div className="xp-tabs">
+        <button type="button" className={`xp-tab ${tab === 'leave' ? 'xp-tab--active' : ''}`} onClick={() => setTab('leave')}>
+          <CalendarOff size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Leave Requests ({leaveReqs.filter((r) => r.status === 'pending').length})
+        </button>
         <button type="button" className={`xp-tab ${tab === 'profile' ? 'xp-tab--active' : ''}`} onClick={() => setTab('profile')}>
           <FileCheck2 size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Profile Changes ({profileReqs.filter((r) => r.status === 'pending').length})
         </button>
@@ -77,6 +101,48 @@ export default function ApprovalsPage() {
           <History size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Audit Log
         </button>
       </div>
+
+      {tab === 'leave' && (
+        <Card title="Leave & Emergency Leave Requests" subtitle="Approving automatically deducts annual balance, notifies the employee, and logs to the audit trail.">
+          <div className="xp-table-wrap" style={{ border: 'none' }}>
+            <table className="xp-table">
+              <thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {leaveReqs.map((l) => (
+                  <tr key={l.id}>
+                    <td>
+                      <strong>{l.employee_name || l.employee_id}</strong>
+                      <div className="xp-muted" style={{ fontSize: 11.5 }}>{l.employee_id}</div>
+                    </td>
+                    <td><Badge tone={l.is_emergency ? 'danger' : 'neutral'}>{l.is_emergency ? 'Emergency' : l.leave_type}</Badge></td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{String(l.start_date).slice(0, 10)} → {String(l.end_date).slice(0, 10)}</td>
+                    <td>{l.total_days}</td>
+                    <td>{l.reason || '—'}</td>
+                    <td><Badge tone={l.status === 'approved' ? 'success' : l.status === 'rejected' ? 'danger' : 'warning'}>{l.status}</Badge></td>
+                    <td>
+                      <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        {l.status === 'pending' && (
+                          <>
+                            <Button size="sm" onClick={() => decideLeave(l.id, 'approved')}><Check size={14} /> Approve</Button>
+                            <Button size="sm" variant="danger" onClick={() => decideLeave(l.id, 'rejected')}><X size={14} /> Reject</Button>
+                          </>
+                        )}
+                        {l.status === 'approved' && l.excess_treatment === 'pending_hr' && (
+                          <>
+                            <Button size="sm" variant="secondary" onClick={() => decideLeave(l.id, 'approved', 'paid')}>Mark Paid</Button>
+                            <Button size="sm" variant="secondary" onClick={() => decideLeave(l.id, 'approved', 'unpaid')}>Mark Unpaid</Button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {leaveReqs.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No leave requests waiting for review.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       {tab === 'profile' && (
         <Card title="Employee Profile Change Requests" subtitle="Old vs. new values are audited; approved changes publish automatically.">

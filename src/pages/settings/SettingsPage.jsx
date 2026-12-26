@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, Navigate } from 'react-router-dom';
 import { startRegistration } from '@simplewebauthn/browser';
-import { User, Building2, MapPin, ShieldCheck, Bell, KeyRound, Fingerprint, Laptop, Plus, Trash2 } from 'lucide-react';
+import { User, Building2, MapPin, ShieldCheck, Bell, KeyRound, Fingerprint, Laptop, Plus, Trash2, Edit3 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Card, Input, Badge, Modal } from '../../components/ui/UIKit.jsx';
+import { formatPasskeyError } from '../../utils/passkeyErrors.js';
+import {
+  sanitizeCoordinateInput,
+  handleCoordinateKeyDown,
+  formatCoordinate,
+  parseCoordinatePair,
+  parseSingleCoordinate,
+  validateLatitude,
+  validateLongitude,
+  isSingaporeCoord,
+} from '../../utils/coordinates.js';
 
 function PersonalSettings() {
   const { showToast, hydrate } = useAuth();
@@ -77,19 +88,127 @@ function CompanySettings() {
 function LocationsSettings() {
   const { showToast } = useAuth();
   const [locations, setLocations] = useState([]);
-  const [form, setForm] = useState({ name: '', address: '', city: '', country: 'Singapore', latitude: '1.3521', longitude: '103.8198', isHq: false });
+  const [form, setForm] = useState({ name: '', address: '', city: '', country: 'Singapore', latitude: '1.352100', longitude: '103.819800', isHq: false });
+  const [formErrors, setFormErrors] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [editErrors, setEditErrors] = useState({});
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const load = () => api.get('/api/v1/hrms/settings/locations').then((r) => setLocations(r.data?.locations || []));
   useEffect(() => { load(); }, []);
 
+  const handleCoordPaste = (target, setter, errorSetter) => (kind) => (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    const pair = parseCoordinatePair(text);
+    if (pair) {
+      e.preventDefault();
+      setter((prev) => ({ ...prev, latitude: pair.latitude, longitude: pair.longitude }));
+      errorSetter((prev) => ({ ...prev, latitude: '', longitude: '' }));
+      showToast('Formatted and filled latitude & longitude.', 'success');
+      return;
+    }
+    const single = parseSingleCoordinate(text, kind);
+    if (single !== null) {
+      e.preventDefault();
+      setter((prev) => ({ ...prev, [kind]: single }));
+      errorSetter((prev) => ({ ...prev, [kind]: '' }));
+      return;
+    }
+    e.preventDefault();
+    const cleaned = sanitizeCoordinateInput(text);
+    if (cleaned) {
+      setter((prev) => ({ ...prev, [kind]: cleaned }));
+      errorSetter((prev) => ({ ...prev, [kind]: '' }));
+    } else {
+      showToast('Only decimal coordinates are allowed (e.g. 1.352100, 103.819800).', 'error');
+    }
+  };
+
   const add = async (e) => {
     e.preventDefault();
-    const res = await api.post('/api/v1/hrms/settings/locations', form);
+    const latVal = form.latitude ? formatCoordinate(form.latitude) : '';
+    const lngVal = form.longitude ? formatCoordinate(form.longitude) : '';
+    const latErr = validateLatitude(latVal);
+    const lngErr = validateLongitude(lngVal);
+    if (latErr || lngErr) {
+      setFormErrors({ latitude: latErr, longitude: lngErr });
+      return showToast(latErr || lngErr, 'error');
+    }
+    setFormErrors({});
+    const payload = { ...form, latitude: latVal, longitude: lngVal };
+    const res = await api.post('/api/v1/hrms/settings/locations', payload);
     if (!res.data?.success) return showToast(res.data?.message || 'Failed to add location.', 'error');
     showToast('Location added.', 'success');
-    setForm({ name: '', address: '', city: '', country: 'Singapore', latitude: '1.3521', longitude: '103.8198', isHq: false });
+    setForm({ name: '', address: '', city: '', country: 'Singapore', latitude: '1.352100', longitude: '103.819800', isHq: false });
     load();
   };
+
+  const openEdit = (loc) => {
+    setEditErrors({});
+    setEditing({
+      id: loc.id,
+      name: loc.name || '',
+      address: loc.address || '',
+      city: loc.city || '',
+      country: loc.country || 'Singapore',
+      latitude: loc.latitude != null ? formatCoordinate(loc.latitude) : '',
+      longitude: loc.longitude != null ? formatCoordinate(loc.longitude) : '',
+      isHq: Boolean(loc.isHq),
+    });
+  };
+
+  const saveEdit = async (e) => {
+    e.preventDefault();
+    if (!editing) return;
+    const latVal = editing.latitude ? formatCoordinate(editing.latitude) : '';
+    const lngVal = editing.longitude ? formatCoordinate(editing.longitude) : '';
+    const latErr = validateLatitude(latVal);
+    const lngErr = validateLongitude(lngVal);
+    if (latErr || lngErr) {
+      setEditErrors({ latitude: latErr, longitude: lngErr });
+      return showToast(latErr || lngErr, 'error');
+    }
+    setEditErrors({});
+    setSavingEdit(true);
+    try {
+      const res = await api.put(`/api/v1/hrms/settings/locations/${editing.id}`, {
+        name: editing.name,
+        address: editing.address,
+        city: editing.city,
+        country: editing.country,
+        latitude: latVal,
+        longitude: lngVal,
+        isHq: editing.isHq,
+      });
+      if (!res.data?.success) return showToast(res.data?.message || 'Failed to update location.', 'error');
+      showToast('Site location & coordinates updated.', 'success');
+      setEditing(null);
+      load();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to update location.', 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const onFormPaste = handleCoordPaste(form, setForm, setFormErrors);
+  const onEditPaste = handleCoordPaste(editing, setEditing, setEditErrors);
+  const isSgForm = (form.country || '').trim().toLowerCase() === 'singapore';
+  const isSgEdit = Boolean(editing && (editing.country || '').trim().toLowerCase() === 'singapore');
+  const formOutsideSg =
+    isSgForm &&
+    form.latitude &&
+    form.longitude &&
+    !validateLatitude(form.latitude) &&
+    !validateLongitude(form.longitude) &&
+    !isSingaporeCoord(form.latitude, form.longitude);
+  const editOutsideSg =
+    isSgEdit &&
+    editing.latitude &&
+    editing.longitude &&
+    !validateLatitude(editing.latitude) &&
+    !validateLongitude(editing.longitude) &&
+    !isSingaporeCoord(editing.latitude, editing.longitude);
 
   return (
     <div className="xp-stack">
@@ -97,12 +216,63 @@ function LocationsSettings() {
         <form onSubmit={add} className="xp-stack">
           <div className="xp-grid-2">
             <Input label="Location Name" placeholder="Main Office" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-            <Input label="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            <Input label="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <Input label="Address" placeholder={isSgForm ? 'e.g. 900 S Woodlands Way, Singapore 730900' : 'Street address'} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <Input
+              label={isSgForm ? 'Area / Estate (Optional)' : 'City'}
+              placeholder={isSgForm ? 'e.g. Woodlands, Tampines, Kaki Bukit' : 'City'}
+              hint={isSgForm ? 'Singapore is a city-state (no city required). Enter an estate/area or leave blank.' : undefined}
+              value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+            />
             <Input label="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} />
-            <Input label="Latitude" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} />
-            <Input label="Longitude" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} />
+            <Input
+              label="Latitude"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="1.352100"
+              hint="Decimal only (e.g. 1.352100). Paste lat, lng to fill both."
+              error={formErrors.latitude}
+              value={form.latitude}
+              onKeyDown={handleCoordinateKeyDown}
+              onPaste={onFormPaste('latitude')}
+              onChange={(e) => {
+                setForm({ ...form, latitude: sanitizeCoordinateInput(e.target.value) });
+                if (formErrors.latitude) setFormErrors({ ...formErrors, latitude: '' });
+              }}
+              onBlur={() => {
+                const formatted = formatCoordinate(form.latitude);
+                setForm((prev) => ({ ...prev, latitude: formatted }));
+                setFormErrors((prev) => ({ ...prev, latitude: validateLatitude(formatted) }));
+              }}
+            />
+            <Input
+              label="Longitude"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="103.819800"
+              hint="Decimal only (e.g. 103.819800) — no letters or ° symbols."
+              error={formErrors.longitude}
+              value={form.longitude}
+              onKeyDown={handleCoordinateKeyDown}
+              onPaste={onFormPaste('longitude')}
+              onChange={(e) => {
+                setForm({ ...form, longitude: sanitizeCoordinateInput(e.target.value) });
+                if (formErrors.longitude) setFormErrors({ ...formErrors, longitude: '' });
+              }}
+              onBlur={() => {
+                const formatted = formatCoordinate(form.longitude);
+                setForm((prev) => ({ ...prev, longitude: formatted }));
+                setFormErrors((prev) => ({ ...prev, longitude: validateLongitude(formatted) }));
+              }}
+            />
           </div>
+          {formOutsideSg && (
+            <div style={{ fontSize: 12, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 12px', borderRadius: 8 }}>
+              Note: These coordinates appear to be outside Singapore. Please double-check for accurate 25m geofencing.
+            </div>
+          )}
           <label className="xp-row"><input type="checkbox" checked={form.isHq} onChange={(e) => setForm({ ...form, isHq: e.target.checked })} /><span>Mark as Headquarters</span></label>
           <div><Button type="submit"><Plus size={15} /> Add Location</Button></div>
         </form>
@@ -113,16 +283,95 @@ function LocationsSettings() {
             <div key={loc.id} className="xp-row-between" style={{ padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
               <div>
                 <div className="xp-row"><strong>{loc.name}</strong>{loc.isHq && <Badge tone="primary">HQ</Badge>}</div>
-                <div className="xp-muted">{loc.address} {loc.city} {loc.country}</div>
+                <div className="xp-muted">{[loc.address, loc.city, loc.country].filter(Boolean).join(', ')}</div>
+                <div className="xp-muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  Lat: <strong>{loc.latitude != null ? Number(loc.latitude).toFixed(6) : '—'}</strong> · Lng: <strong>{loc.longitude != null ? Number(loc.longitude).toFixed(6) : '—'}</strong>
+                </div>
               </div>
-              <button type="button" className="xp-icon-btn" style={{ color: '#dc2626' }} onClick={async () => { await api.delete(`/api/v1/hrms/settings/locations/${loc.id}`); load(); }}>
-                <Trash2 size={15} />
-              </button>
+              <div className="xp-row" style={{ gap: 4 }}>
+                <button type="button" className="xp-icon-btn" style={{ color: '#007aff' }} onClick={() => openEdit(loc)} title="Edit location & coordinates">
+                  <Edit3 size={15} />
+                </button>
+                <button type="button" className="xp-icon-btn" style={{ color: '#dc2626' }} onClick={async () => { await api.delete(`/api/v1/hrms/settings/locations/${loc.id}`); load(); }} title="Delete location">
+                  <Trash2 size={15} />
+                </button>
+              </div>
             </div>
           ))}
           {locations.length === 0 && <span className="xp-muted">No locations added yet.</span>}
         </div>
       </Card>
+
+      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title="Update Site Location & Coordinates" subtitle={editing?.name || ''}>
+        {editing && (
+          <form onSubmit={saveEdit} className="xp-stack">
+            <div className="xp-grid-2">
+              <Input label="Location Name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} required />
+              <Input label="Address" placeholder={isSgEdit ? 'e.g. 900 S Woodlands Way, Singapore 730900' : 'Street address'} value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} />
+              <Input
+                label={isSgEdit ? 'Area / Estate (Optional)' : 'City'}
+                placeholder={isSgEdit ? 'e.g. Woodlands, Tampines, Kaki Bukit' : 'City'}
+                hint={isSgEdit ? 'Singapore is a city-state (no city required).' : undefined}
+                value={editing.city}
+                onChange={(e) => setEditing({ ...editing, city: e.target.value })}
+              />
+              <Input label="Country" value={editing.country} onChange={(e) => setEditing({ ...editing, country: e.target.value })} />
+              <Input
+                label="Latitude (-90 to 90)"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="1.352100"
+                hint="Decimal only. Paste lat, lng to fill both."
+                error={editErrors.latitude}
+                value={editing.latitude}
+                onKeyDown={handleCoordinateKeyDown}
+                onPaste={onEditPaste('latitude')}
+                onChange={(e) => {
+                  setEditing({ ...editing, latitude: sanitizeCoordinateInput(e.target.value) });
+                  if (editErrors.latitude) setEditErrors({ ...editErrors, latitude: '' });
+                }}
+                onBlur={() => {
+                  const formatted = formatCoordinate(editing.latitude);
+                  setEditing((prev) => (prev ? { ...prev, latitude: formatted } : prev));
+                  setEditErrors((prev) => ({ ...prev, latitude: validateLatitude(formatted) }));
+                }}
+              />
+              <Input
+                label="Longitude (-180 to 180)"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="103.819800"
+                hint="Decimal only — no letters or ° symbols."
+                error={editErrors.longitude}
+                value={editing.longitude}
+                onKeyDown={handleCoordinateKeyDown}
+                onPaste={onEditPaste('longitude')}
+                onChange={(e) => {
+                  setEditing({ ...editing, longitude: sanitizeCoordinateInput(e.target.value) });
+                  if (editErrors.longitude) setEditErrors({ ...editErrors, longitude: '' });
+                }}
+                onBlur={() => {
+                  const formatted = formatCoordinate(editing.longitude);
+                  setEditing((prev) => (prev ? { ...prev, longitude: formatted } : prev));
+                  setEditErrors((prev) => ({ ...prev, longitude: validateLongitude(formatted) }));
+                }}
+              />
+            </div>
+            {editOutsideSg && (
+              <div style={{ fontSize: 12, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 12px', borderRadius: 8 }}>
+                Note: These coordinates appear to be outside Singapore. Please double-check for accurate 25m geofencing.
+              </div>
+            )}
+            <label className="xp-row"><input type="checkbox" checked={editing.isHq} onChange={(e) => setEditing({ ...editing, isHq: e.target.checked })} /><span>Mark as Headquarters</span></label>
+            <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
+              <Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+              <Button type="submit" loading={savingEdit}>Save Coordinates</Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -160,19 +409,22 @@ function SecuritySettings() {
   };
 
   const addPasskey = async () => {
+    if (typeof window === 'undefined' || !window.PublicKeyCredential) {
+      return showToast('Passkeys are not supported in this browser.', 'error');
+    }
     try {
       const optRes = await api.post('/api/v1/auth/resource/passkeys/registration/options');
-      if (!optRes.data?.success) throw new Error(optRes.data?.message);
+      if (!optRes.data?.success) throw new Error(optRes.data?.message || 'Unable to start passkey setup.');
       const cred = await startRegistration({ optionsJSON: optRes.data.options });
       const verRes = await api.post('/api/v1/auth/resource/passkeys/registration/verify', {
         name: `${navigator.platform || 'Device'} Passkey`,
         credential: cred,
       });
-      if (!verRes.data?.success) throw new Error(verRes.data?.message);
-      showToast('Passkey registered!', 'success');
+      if (!verRes.data?.success) throw new Error(verRes.data?.message || 'Passkey verification failed.');
+      showToast('Passkey registered successfully!', 'success');
       load();
     } catch (err) {
-      showToast(err?.message || 'Passkey registration cancelled.', 'error');
+      showToast(formatPasskeyError(err, 'register'), 'error');
     }
   };
 

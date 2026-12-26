@@ -90,13 +90,13 @@
     --text-4xl: 30px;
 
     /* Semantic Tokens */
-    --bg-page: #f0f2f5;
+    --bg-page: #f5f7fb;
     --bg-surface: #ffffff;
     --bg-primary: #007aff;
-    --bg-primary-hover: #0066d6;
-    --text-primary: #000000;
-    --text-secondary: #6b7280;
-    --text-muted: #b4b8bf;
+    --bg-primary-hover: #0062d6;
+    --text-primary: #0f172a;
+    --text-secondary: #64748b;
+    --text-muted: #94a3b8;
     --text-link: #007aff;
     --text-link-hover: #0066d6;
     --border-default: #e5e7eb;
@@ -194,7 +194,7 @@ html {
 html,
 body {
     max-width: 100vw;
-    overflow-x: hidden;
+    overflow-x: clip;
     font-family: var(--font-inter), -apple-system, BlinkMacSystemFont,
         'Segoe UI', Roboto, sans-serif;
 }

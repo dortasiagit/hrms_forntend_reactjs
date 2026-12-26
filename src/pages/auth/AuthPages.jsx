@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, Lock, User, KeyRound, Smartphone, Fingerprint, ShieldCheck, Building2, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, User, KeyRound, Smartphone, Fingerprint, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Input, Select } from '../../components/ui/UIKit.jsx';
+import { Button, Input } from '../../components/ui/UIKit.jsx';
+import { formatPasskeyError } from '../../utils/passkeyErrors.js';
 
 export function LoginPage() {
   const [params] = useSearchParams();
@@ -12,24 +13,11 @@ export function LoginPage() {
   const navigate = useNavigate();
   const { applyAuthResult, showToast } = useAuth();
 
-  const [mode, setMode] = useState(modeParam === 'email-otp' ? 'otp' : modeParam === 'employee' ? 'employee' : 'password');
+  const [mode, setMode] = useState(modeParam === 'email-otp' ? 'otp' : 'password');
   const [email, setEmail] = useState(params.get('email') || '');
   const [password, setPassword] = useState('');
-  const [companyId, setCompanyId] = useState('');
-  const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (mode === 'employee' && companies.length === 0) {
-      api.get('/api/v1/auth/authentication/login/companies').then((r) => {
-        if (r.data?.companies) {
-          setCompanies(r.data.companies);
-          if (r.data.companies[0]) setCompanyId(r.data.companies[0].id);
-        }
-      }).catch(() => {});
-    }
-  }, [mode, companies.length]);
 
   const handleAfterAuth = (data) => {
     applyAuthResult(data);
@@ -56,12 +44,7 @@ export function LoginPage() {
         return;
       }
 
-      const url =
-        mode === 'employee'
-          ? '/api/v1/auth/authentication/employee-login'
-          : '/api/v1/auth/authentication/login';
-      const payload = mode === 'employee' ? { companyId, email, password } : { email, password };
-      const res = await api.post(url, payload);
+      const res = await api.post('/api/v1/auth/authentication/login', { email, password });
 
       if (!res.data?.success) {
         if (res.data?.requiresVerification) {
@@ -81,61 +64,69 @@ export function LoginPage() {
 
   const onPasskeyLogin = async () => {
     setError('');
+    if (typeof window === 'undefined' || !window.PublicKeyCredential) {
+      setError('Passkeys are not supported in this browser. Use Password or Email OTP instead.');
+      return;
+    }
     setLoading(true);
     try {
-      const optRes = await api.post('/api/v1/auth/authentication/passkey/options', { email });
-      if (!optRes.data?.success) throw new Error(optRes.data?.message || 'Passkey unavailable.');
+      const optRes = await api.post('/api/v1/auth/authentication/passkey/options', { email: email.trim() });
+      if (!optRes.data?.success) {
+        setError(optRes.data?.message || 'Passkey sign-in is not available for this account.');
+        return;
+      }
       const assertion = await startAuthentication({ optionsJSON: optRes.data.options });
       const verRes = await api.post('/api/v1/auth/authentication/passkey/verify', {
         challengeKey: optRes.data.challengeKey,
-        email,
+        email: email.trim(),
         credential: assertion,
       });
-      if (!verRes.data?.success) throw new Error(verRes.data?.message || 'Passkey verification failed.');
+      if (!verRes.data?.success) {
+        setError(verRes.data?.message || 'Passkey verification failed.');
+        return;
+      }
       handleAfterAuth(verRes.data);
     } catch (err) {
-      setError(err?.message || 'Passkey sign-in cancelled or failed.');
+      setError(formatPasskeyError(err, 'login'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="xp-auth-card">
-      <div>
-        <h2>Sign in to Xentra People</h2>
-        <p className="xp-auth-sub">Enter your credentials to access your organization workspace.</p>
+    <div className="xp-auth-card xp-auth-card--elevated">
+      <div className="xp-auth-header">
+        <div className="xp-auth-card-badge">
+          <img src="/xentra-people-logo/xentra-bluelogo.svg" alt="Xentra People" />
+        </div>
+        <h2>Welcome back</h2>
+        <p className="xp-auth-sub">Sign in to your <strong>Xentra People</strong> workspace.</p>
       </div>
 
-      <div className="xp-tabs" style={{ marginBottom: 4 }}>
-        <button type="button" className={`xp-tab ${mode === 'password' ? 'xp-tab--active' : ''}`} onClick={() => setMode('password')}>
-          Password
+      <div className="xp-segmented" role="tablist" aria-label="Sign-in method">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'password'}
+          className={`xp-segmented-btn ${mode === 'password' ? 'xp-segmented-btn--active' : ''}`}
+          onClick={() => { setError(''); setMode('password'); }}
+        >
+          <Lock size={14} /> Password
         </button>
-        <button type="button" className={`xp-tab ${mode === 'otp' ? 'xp-tab--active' : ''}`} onClick={() => setMode('otp')}>
-          Email OTP
-        </button>
-        <button type="button" className={`xp-tab ${mode === 'employee' ? 'xp-tab--active' : ''}`} onClick={() => setMode('employee')}>
-          Employee Login
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'otp'}
+          className={`xp-segmented-btn ${mode === 'otp' ? 'xp-segmented-btn--active' : ''}`}
+          onClick={() => { setError(''); setMode('otp'); }}
+        >
+          <Mail size={14} /> Email OTP
         </button>
       </div>
 
       {error && <div className="xp-auth-alert">{error}</div>}
 
-      <form onSubmit={onSubmit} className="xp-stack">
-        {mode === 'employee' && (
-          <Select
-            id="companyId"
-            label="Company"
-            value={companyId}
-            onChange={(e) => setCompanyId(e.target.value)}
-            options={
-              companies.length
-                ? companies.map((c) => ({ value: c.id, label: c.name }))
-                : [{ value: '', label: 'No companies found yet' }]
-            }
-            required
-          />
-        )}
+      <form onSubmit={onSubmit} className="xp-stack" style={{ gap: 15 }}>
         <Input
           id="email"
           label="Work Email"
@@ -164,23 +155,28 @@ export function LoginPage() {
             <Link to="/forgot-password" className="xp-auth-link">Forgot password?</Link>
           </div>
         )}
-        <Button type="submit" fullWidth size="lg" loading={loading}>
+        <Button type="submit" fullWidth size="lg" loading={loading} className="xp-auth-submit">
           {mode === 'otp' ? 'Send 6-Digit Code' : 'Sign In'}
         </Button>
       </form>
 
-      <div className="xp-auth-divider">OR</div>
+      <div className="xp-auth-divider">or continue with</div>
 
-      <Button variant="secondary" fullWidth onClick={onPasskeyLogin} disabled={loading}>
+      <Button variant="secondary" fullWidth size="lg" onClick={onPasskeyLogin} disabled={loading} className="xp-auth-passkey">
         <Fingerprint size={18} /> Login with Passkey
       </Button>
 
-      <p style={{ textAlign: 'center', fontSize: 13.5, color: '#6b7280', margin: 0 }}>
+      <p className="xp-auth-switch">
         Don&apos;t have an account?{' '}
         <Link to="/create-new-account" className="xp-auth-link">
           Create account
         </Link>
       </p>
+
+      <div className="xp-auth-trust">
+        <ShieldCheck size={14} />
+        <span>Secured with RS256 encryption &amp; 2FA</span>
+      </div>
     </div>
   );
 }
@@ -247,7 +243,14 @@ export function VerifyOtpPage() {
   const [digits, setDigits] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [secondsLeft, setSecondsLeft] = useState(60);
   const refs = useRef([]);
+
+  useEffect(() => {
+    if (secondsLeft <= 0) return;
+    const id = setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, [secondsLeft]);
 
   const setDigit = (idx, val) => {
     const clean = val.replace(/\D/g, '').slice(-1);
@@ -255,6 +258,17 @@ export function VerifyOtpPage() {
     next[idx] = clean;
     setDigits(next);
     if (clean && idx < 5) refs.current[idx + 1]?.focus();
+  };
+
+  const handlePaste = (e) => {
+    const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    const next = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) next[i] = pasted[i];
+    setDigits(next);
+    const focusIdx = Math.min(5, pasted.length);
+    refs.current[focusIdx]?.focus();
   };
 
   const onSubmit = async (e) => {
@@ -281,48 +295,91 @@ export function VerifyOtpPage() {
   };
 
   const onResend = async () => {
+    if (secondsLeft > 0) return;
     setError('');
     const res = await api.post('/api/v1/auth/authentication/otp/send', { email, purpose });
-    if (res.data?.success) showToast('New code sent.', 'success');
-    else setError(res.data?.message || 'Could not resend code.');
+    if (res.data?.success) {
+      setSecondsLeft(res.data.resendAfter || 60);
+      showToast('New code sent.', 'success');
+    } else {
+      setError(res.data?.message || 'Could not resend code.');
+    }
   };
 
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const ss = String(secondsLeft % 60).padStart(2, '0');
+
   return (
-    <div className="xp-auth-card">
-      <Link to="/login" className="xp-auth-link xp-row" style={{ width: 'fit-content' }}>
-        <ArrowLeft size={16} /> Back to login
-      </Link>
+    <div className="xp-auth-card xp-otp-card">
       <div>
-        <h2>Verify your email</h2>
-        <p className="xp-auth-sub">Enter the 6-digit code sent to <strong>{email}</strong>.</p>
+        <h2>OTP verification</h2>
+        <p className="xp-auth-sub">
+          Please enter the 6-digit OTP sent to <strong>{email || 'your registered email'}</strong> to complete your verification.
+        </p>
       </div>
       {error && <div className="xp-auth-alert">{error}</div>}
-      <form onSubmit={onSubmit} className="xp-stack">
-        <div className="xp-otp-row">
+      <form onSubmit={onSubmit} className="xp-stack" style={{ gap: 16 }}>
+        <div className="xp-otp-row" onPaste={handlePaste}>
           {digits.map((d, i) => (
             <input
               key={i}
               ref={(el) => { refs.current[i] = el; }}
               type="text"
               inputMode="numeric"
+              autoComplete={i === 0 ? 'one-time-code' : 'off'}
               maxLength={1}
               value={d}
               onChange={(e) => setDigit(i, e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Backspace' && !digits[i] && i > 0) refs.current[i - 1]?.focus();
               }}
-              className="xp-otp-box"
+              aria-label={`OTP digit ${i + 1}`}
+              className={`xp-otp-box ${d ? 'xp-otp-box--filled' : ''}`}
             />
           ))}
         </div>
-        <Button type="submit" fullWidth size="lg" loading={loading}>Verify Code</Button>
+
+        <div className="xp-otp-meta">
+          <span>
+            Remaining time: <span className="xp-otp-timer">{mm}:{ss}s</span>
+          </span>
+          <span>
+            Didn&apos;t get the code?{' '}
+            <button
+              type="button"
+              className="xp-auth-link"
+              disabled={secondsLeft > 0}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                fontSize: 'inherit',
+                opacity: secondsLeft > 0 ? 0.45 : 1,
+                cursor: secondsLeft > 0 ? 'not-allowed' : 'pointer',
+              }}
+              onClick={onResend}
+            >
+              Resend
+            </button>
+          </span>
+        </div>
+
+        <div className="xp-stack" style={{ gap: 10, marginTop: 4 }}>
+          <Button type="submit" fullWidth size="lg" loading={loading} className="xp-btn--pill">
+            Verify
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            fullWidth
+            size="lg"
+            className="xp-btn--pill"
+            onClick={() => navigate('/login')}
+          >
+            Cancel
+          </Button>
+        </div>
       </form>
-      <div className="xp-row-between">
-        <span className="xp-muted">Didn&apos;t receive a code?</span>
-        <button type="button" className="xp-auth-link" style={{ background: 'none', border: 'none' }} onClick={onResend}>
-          Resend code
-        </button>
-      </div>
     </div>
   );
 }
@@ -490,8 +547,7 @@ export function TryDifferentMethodPage() {
   const methods = [
     { title: 'Email OTP / Backup Email', desc: 'Get a 6-digit sign-in code via email.', icon: Mail, to: '/login?method=email-otp' },
     { title: 'Passkey / Touch ID', desc: 'Sign in securely with biometrics or security key.', icon: Fingerprint, to: '/login' },
-    { title: 'Employee Company Login', desc: 'Sign in using your company workspace ID.', icon: Building2, to: '/login?method=employee' },
-    { title: 'Password Recovery', desc: 'Reset a forgotten password via OTP.', icon: KeyRound, to: '/forgot-password' },
+    { title: 'Password Recovery', desc: 'Request a password reset verified by HR.', icon: KeyRound, to: '/forgot-password' },
   ];
   return (
     <div className="xp-auth-card">

@@ -19,6 +19,7 @@ import SetupAccountPage from './pages/setupAccount/SetupAccountPage.jsx';
 import HomePage from './pages/home/HomePage.jsx';
 import EmployeesPage from './pages/employees/EmployeesPage.jsx';
 import EmployeeEditPage from './pages/employees/EmployeeEditPage.jsx';
+import EmployeeOnboardingWizard from './pages/employees/EmployeeOnboardingWizard.jsx';
 import DepartmentsPage from './pages/departments/DepartmentsPage.jsx';
 import DepartmentDetailPage from './pages/departments/DepartmentDetailPage.jsx';
 import AttendancePage from './pages/attendance/AttendancePage.jsx';
@@ -30,6 +31,7 @@ import ApprovalsPage from './pages/v2/ApprovalsPage.jsx';
 import TimesheetsPage from './pages/v2/TimesheetsPage.jsx';
 import LeavePage from './pages/v2/LeavePage.jsx';
 import PayrollPage from './pages/v2/PayrollPage.jsx';
+import StatutoryRatesPage from './pages/v2/StatutoryRatesPage.jsx';
 import { SupervisorsPage, ClaimsPage, IntelligencePage } from './pages/v2/ExtendedModulesPage.jsx';
 
 export default function App() {
@@ -78,6 +80,7 @@ export default function App() {
           >
             <Route index element={<HomePage />} />
             <Route path="employees" element={<EmployeesPage />} />
+            <Route path="employees/onboard" element={<EmployeeOnboardingWizard />} />
             <Route path="employees/:id/edit" element={<Navigate to="personal" replace />} />
             <Route path="employees/:id/edit/:category" element={<EmployeeEditPage />} />
             <Route path="employees/:id" element={<EmployeeEditPage />} />
@@ -94,6 +97,7 @@ export default function App() {
             <Route path="timesheet" element={<TimesheetsPage />} />
             <Route path="leave" element={<LeavePage />} />
             <Route path="payroll" element={<PayrollPage />} />
+            <Route path="statutory-rates" element={<StatutoryRatesPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="supervisors" element={<SupervisorsPage />} />
             <Route path="claims" element={<ClaimsPage />} />
