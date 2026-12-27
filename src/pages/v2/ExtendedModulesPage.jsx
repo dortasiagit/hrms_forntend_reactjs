@@ -14,10 +14,16 @@ import {
   Check,
   X,
   RotateCcw,
+  DollarSign,
+  Download,
+  Paperclip,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Card, Badge, Drawer, Modal, Input, Select } from '../../components/ui/UIKit.jsx';
+import { exportToExcel } from '../../utils/exportExcel.js';
 
 const SUP_FLOW_STEPS = [
   { icon: Plus, title: '1. Invite Supervisor', desc: 'Set client, site, workers & password' },
@@ -464,58 +470,379 @@ export function SupervisorsPage() {
   );
 }
 
-export function ClaimsPage() {
-  const { showToast } = useAuth();
-  const [claims, setClaims] = useState([]);
-  const [form, setForm] = useState({ category: 'Transport', amount: '', description: '' });
+const CLAIM_CATEGORIES = [
+  'Transport',
+  'Meals',
+  'Medical',
+  'Tools & PPE',
+  'Accommodation',
+  'Parking / ERP',
+  'Mobile / Internet',
+  'Other',
+];
 
-  const load = () => api.get('/api/v1/hrms/claims').then((r) => setClaims(r.data?.claims || []));
+const CLAIM_FLOW_STEPS = [
+  { icon: Receipt, title: '1. Submit Claim', desc: 'Amount, date, project & receipt' },
+  { icon: Clock, title: '2. HR Queue', desc: 'Sent to Approvals + alert' },
+  { icon: CheckCircle2, title: '3. Review', desc: 'Self-approval blocked on server' },
+  { icon: DollarSign, title: '4. Reimbursed', desc: 'Mark Paid or sync to Payroll' },
+];
+
+export function ClaimsPage() {
+  const { showToast, user } = useAuth();
+  const isAdmin = Boolean(user?.isAdmin);
+  const [claims, setClaims] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receiptName, setReceiptName] = useState('');
+  const [form, setForm] = useState({
+    employeeId: '',
+    category: 'Transport',
+    amount: '',
+    currency: 'SGD',
+    claimDate: new Date().toISOString().slice(0, 10),
+    projectCode: '',
+    description: '',
+    receiptFileId: null,
+  });
+
+  // Reject note modal & Pay modal
+  const [rejectModal, setRejectModal] = useState(null);
+  const [rejectNote, setRejectNote] = useState('');
+  const [payModal, setPayModal] = useState(null);
+  const [payRef, setPayRef] = useState('');
+  const [payNote, setPayNote] = useState('');
+
+  const load = async () => {
+    const [cRes, eRes] = await Promise.all([
+      api.get('/api/v1/hrms/claims').catch(() => ({ data: { claims: [] } })),
+      api.get('/api/v1/hrms/employees').catch(() => ({ data: { employees: [] } })),
+    ]);
+    const list = eRes.data?.employees || [];
+    setClaims(cRes.data?.claims || []);
+    setEmployees(list);
+    setForm((prev) => ({
+      ...prev,
+      employeeId: prev.employeeId || list[0]?.id || 'EMP-001',
+    }));
+  };
   useEffect(() => { load(); }, []);
+
+  const handleReceiptUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingReceipt(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('category', 'claim_receipt');
+      if (form.employeeId) fd.append('ownerEmployeeId', form.employeeId);
+      const res = await api.post('/api/v1/hrms/private-files/upload', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (res.data?.success && res.data.file?.id) {
+        setForm((prev) => ({ ...prev, receiptFileId: res.data.file.id }));
+        setReceiptName(file.name);
+        showToast(`Attached receipt: ${file.name}`, 'success');
+      } else {
+        showToast(res.data?.message || 'Receipt upload failed.', 'error');
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Receipt upload failed.', 'error');
+    } finally {
+      setUploadingReceipt(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
-    const res = await api.post('/api/v1/hrms/claims', form);
-    if (res.data?.success) { showToast('Claim submitted.', 'success'); setForm({ category: 'Transport', amount: '', description: '' }); load(); }
+    if (!Number(form.amount) || Number(form.amount) <= 0) {
+      return showToast('Claim amount must be greater than zero.', 'error');
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.post('/api/v1/hrms/claims', form);
+      if (res.data?.success) {
+        showToast('Claim submitted & routed to HR Approvals queue!', 'success');
+        setForm((prev) => ({
+          ...prev,
+          amount: '',
+          projectCode: '',
+          description: '',
+          receiptFileId: null,
+        }));
+        setReceiptName('');
+        load();
+      } else {
+        showToast(res.data?.message || 'Failed to submit claim.', 'error');
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to submit claim.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const decide = async (id, decision) => {
-    const res = await api.post(`/api/v1/hrms/claims/${id}/decide`, { decision }).catch((err) => ({ data: err.response?.data }));
-    if (res.data?.success) { showToast(`Claim ${decision}.`, 'success'); load(); }
-    else showToast(res.data?.message || 'Action blocked.', 'error');
+  const decide = async (id, decision, extra = {}) => {
+    try {
+      const res = await api.post(`/api/v1/hrms/claims/${id}/decide`, { decision, ...extra });
+      if (res.data?.success) {
+        showToast(`Claim marked ${decision}. Employee notified.`, 'success');
+        setRejectModal(null);
+        setRejectNote('');
+        setPayModal(null);
+        setPayRef('');
+        setPayNote('');
+        load();
+      } else {
+        showToast(res.data?.message || 'Action blocked.', 'error');
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Action blocked.', 'error');
+    }
+  };
+
+  const filteredClaims = statusFilter === 'all' ? claims : claims.filter((c) => c.status === statusFilter);
+  const sumByStatus = (st) =>
+    claims.filter((c) => c.status === st).reduce((s, c) => s + Number(c.amount || 0), 0);
+
+  const handleExport = () => {
+    exportToExcel({
+      sheetName: 'Claims',
+      fileName: 'expense_claims.xlsx',
+      columns: [
+        { header: 'Employee ID', key: 'employee_id', width: 14 },
+        { header: 'Name', key: 'employee_name', width: 22 },
+        { header: 'Date', key: 'claim_date', width: 14 },
+        { header: 'Category', key: 'category', width: 16 },
+        { header: 'Project', key: 'project_code', width: 14 },
+        { header: 'Currency', key: 'currency', width: 10 },
+        { header: 'Amount', key: 'amount', width: 12 },
+        { header: 'Description', key: 'description', width: 28 },
+        { header: 'Status', key: 'status', width: 12 },
+        { header: 'Payment Ref', key: 'payment_reference', width: 20 },
+        { header: 'Review Note', key: 'review_note', width: 24 },
+      ],
+      rows: filteredClaims,
+    });
   };
 
   return (
     <div className="xp-stack">
       <div className="xp-page-head" style={{ marginBottom: 4 }}>
-        <div><h1>Claims & Reimbursements</h1><p>Self-approval is strictly blocked on the server.</p></div>
+        <div>
+          <h1>Claims &amp; Reimbursements</h1>
+          <p>Submit expense claims with receipts — self-approval is strictly blocked on the server.</p>
+        </div>
+        <div className="xp-row">
+          <select
+            className="xp-select"
+            style={{ width: 145, height: 36 }}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="paid">Paid</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <Button variant="secondary" size="sm" onClick={handleExport} disabled={filteredClaims.length === 0}>
+            <Download size={14} /> Export
+          </Button>
+        </div>
       </div>
+
+      {/* Visual Flow Banner */}
+      <Card title="Claim Reimbursement Flow" subtitle="Approved claims auto-include in monthly Payroll runs">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 10 }}>
+          {CLAIM_FLOW_STEPS.map((step, i) => (
+            <div
+              key={step.title}
+              style={{
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: '#f8fafc',
+                border: '1px solid rgba(15, 23, 42, 0.06)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 9,
+              }}
+            >
+              <div className="xp-kpi-icon" style={{ width: 34, height: 34, borderRadius: 10 }}>
+                <step.icon size={16} />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <strong style={{ display: 'block', fontSize: 12.5, color: '#0f172a' }}>{step.title}</strong>
+                <span className="xp-muted" style={{ fontSize: 11 }}>{step.desc}</span>
+              </div>
+              {i < CLAIM_FLOW_STEPS.length - 1 && <ArrowRight size={13} color="#94a3b8" style={{ flexShrink: 0 }} />}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Summary KPIs */}
+      <div className="xp-grid-4">
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Pending</div><div className="xp-kpi-val" style={{ fontSize: 22 }}>SGD {sumByStatus('pending').toFixed(2)}</div></div>
+          <div className="xp-kpi-icon" style={{ background: '#fffbeb', color: '#b45309' }}><Clock size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Approved (Unpaid)</div><div className="xp-kpi-val" style={{ fontSize: 22 }}>SGD {sumByStatus('approved').toFixed(2)}</div></div>
+          <div className="xp-kpi-icon" style={{ background: '#eff6ff', color: '#026ce7' }}><CheckCircle2 size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Paid Total</div><div className="xp-kpi-val" style={{ fontSize: 22 }}>SGD {sumByStatus('paid').toFixed(2)}</div></div>
+          <div className="xp-kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}><DollarSign size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Rejected</div><div className="xp-kpi-val" style={{ fontSize: 22 }}>SGD {sumByStatus('rejected').toFixed(2)}</div></div>
+          <div className="xp-kpi-icon" style={{ background: '#fef2f2', color: '#b91c1c' }}><X size={20} /></div>
+        </div>
+      </div>
+
       <Card title="Submit Claim">
-        <form onSubmit={submit} className="xp-grid-3">
-          <Input label="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} required />
-          <Input type="number" step="0.01" label="Amount (SGD)" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
-          <Input label="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          <div><Button type="submit"><Receipt size={14} /> Submit</Button></div>
+        <form onSubmit={submit} className="xp-stack">
+          <div className="xp-grid-3">
+            {isAdmin && (
+              <Select
+                label="Employee"
+                value={form.employeeId}
+                onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
+                options={
+                  employees.length > 0
+                    ? employees.map((emp) => ({ value: emp.id, label: `${emp.name} (${emp.id})` }))
+                    : [{ value: 'EMP-001', label: 'Administrator (EMP-001)' }]
+                }
+                required
+              />
+            )}
+            <Select label="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} options={CLAIM_CATEGORIES} />
+            <Input type="date" label="Claim Date" value={form.claimDate} onChange={(e) => setForm({ ...form, claimDate: e.target.value })} required />
+            <Input type="number" step="0.01" min="0.01" label="Amount" placeholder="0.00" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+            <Select label="Currency" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} options={['SGD', 'USD', 'MYR', 'INR', 'EUR']} />
+            <Input label="Project Code (optional)" placeholder="e.g. PRJ-01" value={form.projectCode} onChange={(e) => setForm({ ...form, projectCode: e.target.value })} />
+          </div>
+          <div className="xp-grid-2">
+            <Input label="Description" placeholder="Purpose of expense…" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <div className="xp-field">
+              <label className="xp-label">Receipt (optional, private)</label>
+              <label
+                className="xp-btn xp-btn--secondary xp-btn--md"
+                style={{ justifyContent: 'flex-start', cursor: 'pointer', fontWeight: 400 }}
+              >
+                <Paperclip size={15} />
+                <span>{uploadingReceipt ? 'Uploading…' : receiptName || 'Attach receipt image or PDF'}</span>
+                <input type="file" accept="image/*,.pdf" style={{ display: 'none' }} onChange={handleReceiptUpload} />
+              </label>
+            </div>
+          </div>
+          <div>
+            <Button type="submit" loading={submitting}><Receipt size={14} /> Submit Claim</Button>
+          </div>
         </form>
       </Card>
-      <Card title="Submitted Claims">
+
+      <Card title={`Submitted Claims (${filteredClaims.length})`}>
         <div className="xp-table-wrap" style={{ border: 'none' }}>
           <table className="xp-table">
-            <thead><tr><th>Employee</th><th>Category</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Date</th>
+                <th>Category / Project</th>
+                <th>Amount</th>
+                <th>Description / Note</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
             <tbody>
-              {claims.map((c) => (
+              {filteredClaims.map((c) => (
                 <tr key={c.id}>
-                  <td><strong>{c.employee_name || c.employee_id}</strong></td>
-                  <td>{c.category}</td>
-                  <td>{c.currency} {Number(c.amount).toFixed(2)}</td>
-                  <td><Badge tone={c.status === 'approved' || c.status === 'paid' ? 'success' : c.status === 'rejected' ? 'danger' : 'warning'}>{c.status}</Badge></td>
-                  <td>{c.status === 'pending' && <div className="xp-row"><Button size="sm" onClick={() => decide(c.id, 'approved')}>Approve</Button><Button size="sm" variant="danger" onClick={() => decide(c.id, 'rejected')}>Reject</Button></div>}</td>
+                  <td>
+                    <strong>{c.employee_name || c.employee_id}</strong>
+                    <div className="xp-muted" style={{ fontSize: 11.5 }}>{c.employee_id}</div>
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{String(c.claim_date || '').slice(0, 10)}</td>
+                  <td>
+                    <div>{c.category}</div>
+                    {c.project_code && <div className="xp-muted" style={{ fontSize: 11.5 }}>{c.project_code}</div>}
+                  </td>
+                  <td>
+                    <strong>{c.currency} {Number(c.amount).toFixed(2)}</strong>
+                    {c.receipt_file_id && <div className="xp-muted" style={{ fontSize: 11 }}><Paperclip size={10} style={{ verticalAlign: -1 }} /> Receipt attached</div>}
+                  </td>
+                  <td style={{ maxWidth: 200 }}>
+                    <div>{c.description || '—'}</div>
+                    {c.payment_reference && <div className="xp-muted" style={{ fontSize: 11 }}>Ref: {c.payment_reference}</div>}
+                    {c.review_note && <div className="xp-muted" style={{ fontSize: 11 }}>Note: {c.review_note}</div>}
+                  </td>
+                  <td>
+                    <Badge tone={c.status === 'approved' || c.status === 'paid' ? 'success' : c.status === 'rejected' ? 'danger' : 'warning'}>
+                      {c.status}
+                    </Badge>
+                  </td>
+                  <td>
+                    <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      {isAdmin && c.status === 'pending' && (
+                        <>
+                          <Button size="sm" onClick={() => decide(c.id, 'approved')}><Check size={13} /> Approve</Button>
+                          <Button size="sm" variant="danger" onClick={() => { setRejectModal(c); setRejectNote(''); }}>Reject</Button>
+                        </>
+                      )}
+                      {isAdmin && c.status === 'approved' && (
+                        <Button size="sm" variant="secondary" onClick={() => { setPayModal(c); setPayRef(''); setPayNote(''); }}>
+                          <DollarSign size={13} /> Mark Paid
+                        </Button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
-              {claims.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No claims yet.</td></tr>}
+              {filteredClaims.length === 0 && (
+                <tr><td colSpan={7} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching claims yet.</td></tr>
+              )}
             </tbody>
           </table>
         </div>
       </Card>
+
+      {/* Reject Note Modal */}
+      <Modal
+        open={Boolean(rejectModal)}
+        onClose={() => setRejectModal(null)}
+        title="Reject Expense Claim"
+        subtitle={rejectModal ? `${rejectModal.employee_name || rejectModal.employee_id} · ${rejectModal.currency} ${Number(rejectModal.amount).toFixed(2)}` : ''}
+      >
+        <form onSubmit={(e) => { e.preventDefault(); decide(rejectModal.id, 'rejected', { note: rejectNote }); }} className="xp-stack">
+          <Input label="Reason / Note" placeholder="Why is this claim rejected?" value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} required />
+          <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
+            <Button variant="secondary" onClick={() => setRejectModal(null)}>Cancel</Button>
+            <Button type="submit" variant="danger">Reject Claim</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Mark Paid Modal */}
+      <Modal
+        open={Boolean(payModal)}
+        onClose={() => setPayModal(null)}
+        title="Mark Claim as Paid"
+        subtitle={payModal ? `${payModal.employee_name || payModal.employee_id} · ${payModal.currency} ${Number(payModal.amount).toFixed(2)}` : ''}
+      >
+        <form onSubmit={(e) => { e.preventDefault(); decide(payModal.id, 'paid', { paymentReference: payRef, note: payNote }); }} className="xp-stack">
+          <Input label="Payment Reference" placeholder="BANK-TXN-... or Payroll batch" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+          <Input label="Notes (optional)" value={payNote} onChange={(e) => setPayNote(e.target.value)} />
+          <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
+            <Button variant="secondary" onClick={() => setPayModal(null)}>Cancel</Button>
+            <Button type="submit">Confirm Paid</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
