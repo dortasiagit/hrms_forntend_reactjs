@@ -1,260 +1,634 @@
-import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Check, X, ShieldAlert, FileCheck2, Clock, History, CalendarOff } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+import {
+  Check,
+  X,
+  ShieldAlert,
+  FileCheck2,
+  Clock,
+  History,
+  CalendarOff,
+  Receipt,
+  ClipboardCheck,
+  RefreshCw,
+  Copy,
+  Search,
+} from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Card, Badge } from '../../components/ui/UIKit.jsx';
+import { Button, Card, Badge, Modal, Input } from '../../components/ui/UIKit.jsx';
+
+const VALID_TABS = ['leave', 'claims', 'timesheets', 'profile', 'resets', 'corrections', 'audit'];
 
 export default function ApprovalsPage() {
   const { showToast } = useAuth();
-  const [searchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') || 'leave';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'leave';
   const [tab, setTab] = useState(initialTab);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [loading, setLoading] = useState(false);
+
   const [leaveReqs, setLeaveReqs] = useState([]);
+  const [claims, setClaims] = useState([]);
+  const [timesheets, setTimesheets] = useState([]);
   const [profileReqs, setProfileReqs] = useState([]);
   const [resetReqs, setResetReqs] = useState([]);
   const [corrections, setCorrections] = useState([]);
   const [audits, setAudits] = useState([]);
 
+  // Decision Note Modal (for Reject / Return / Authorize with audit note)
+  const [noteModal, setNoteModal] = useState(null); // { title, subtitle, confirmLabel, variant, onConfirm }
+  const [decisionNote, setDecisionNote] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+
+  // One-time Password Reset Token Modal
+  const [tokenModal, setTokenModal] = useState(null); // { email, token, expiresAt }
+
   useEffect(() => {
     const t = searchParams.get('tab');
-    if (t && ['leave', 'profile', 'resets', 'corrections', 'audit'].includes(t)) {
-      setTab(t);
-    }
+    if (t && VALID_TABS.includes(t)) setTab(t);
   }, [searchParams]);
 
+  const switchTab = (next) => {
+    setTab(next);
+    setSearchParams({ tab: next }, { replace: true });
+  };
+
   const load = async () => {
-    const [lRes, pRes, rRes, cRes, aRes] = await Promise.all([
-      api.get('/api/v1/hrms/leave/requests').catch(() => ({ data: { requests: [] } })),
-      api.get('/api/v1/hrms/profile-requests').catch(() => ({ data: { requests: [] } })),
-      api.get('/api/v1/hrms/lifecycle/reset-requests').catch(() => ({ data: { requests: [] } })),
-      api.get('/api/v1/hrms/v2/attendance/corrections').catch(() => ({ data: { corrections: [] } })),
-      api.get('/api/v1/hrms/lifecycle/audit-events').catch(() => ({ data: { events: [] } })),
-    ]);
-    setLeaveReqs(lRes.data?.requests || []);
-    setProfileReqs(pRes.data?.requests || []);
-    setResetReqs(rRes.data?.requests || []);
-    setCorrections(cRes.data?.corrections || []);
-    setAudits(aRes.data?.events || []);
+    setLoading(true);
+    try {
+      const [lRes, clRes, tsRes, pRes, rRes, cRes, aRes] = await Promise.all([
+        api.get('/api/v1/hrms/leave/requests').catch(() => ({ data: { requests: [] } })),
+        api.get('/api/v1/hrms/claims').catch(() => ({ data: { claims: [] } })),
+        api.get('/api/v1/hrms/timesheets').catch(() => ({ data: { timesheets: [] } })),
+        api.get('/api/v1/hrms/profile-requests').catch(() => ({ data: { requests: [] } })),
+        api.get('/api/v1/hrms/lifecycle/reset-requests').catch(() => ({ data: { requests: [] } })),
+        api.get('/api/v1/hrms/v2/attendance/corrections').catch(() => ({ data: { corrections: [] } })),
+        api.get('/api/v1/hrms/lifecycle/audit-events').catch(() => ({ data: { events: [] } })),
+      ]);
+      setLeaveReqs(lRes.data?.requests || []);
+      setClaims(clRes.data?.claims || []);
+      setTimesheets(tsRes.data?.timesheets || []);
+      setProfileReqs(pRes.data?.requests || []);
+      setResetReqs(rRes.data?.requests || []);
+      setCorrections(cRes.data?.corrections || []);
+      setAudits(aRes.data?.events || []);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { load(); }, []);
 
-  const decideLeave = async (id, decision, excessTreatment) => {
-    const res = await api.post(`/api/v1/hrms/leave/requests/${id}/decide`, { decision, excessTreatment });
-    if (res.data?.success) {
-      showToast(`Leave request ${decision}. Employee notified.`, 'success');
-      load();
-    } else showToast(res.data?.message || 'Action failed.', 'error');
+  const counts = useMemo(() => ({
+    leave: leaveReqs.filter((r) => r.status === 'pending').length,
+    claims: claims.filter((c) => c.status === 'pending').length,
+    timesheets: timesheets.filter((t) => ['submitted', 'supervisor_certified'].includes(t.status)).length,
+    profile: profileReqs.filter((r) => r.status === 'pending').length,
+    resets: resetReqs.filter((r) => r.status === 'pending').length,
+    corrections: corrections.filter((c) => c.status === 'pending').length,
+  }), [leaveReqs, claims, timesheets, profileReqs, resetReqs, corrections]);
+
+  const totalPending =
+    counts.leave + counts.claims + counts.timesheets + counts.profile + counts.resets + counts.corrections;
+
+  const filterByStatus = (list, pendingFn) => {
+    if (statusFilter === 'pending') return list.filter(pendingFn);
+    if (statusFilter === 'reviewed') return list.filter((item) => !pendingFn(item));
+    return list;
   };
 
-  const decideProfile = async (id, decision) => {
-    const res = await api.post(`/api/v1/hrms/profile-requests/${id}/decide`, { decision });
-    if (res.data?.success) {
-      showToast(`Profile change ${decision}.`, 'success');
-      load();
-    } else showToast(res.data?.message || 'Action failed.', 'error');
+  const openNoteModal = (cfg) => {
+    setDecisionNote('');
+    setNoteModal(cfg);
   };
 
-  const decideReset = async (id, decision) => {
-    const res = await api.post(`/api/v1/hrms/lifecycle/reset-requests/${id}/decide`, { decision });
-    if (res.data?.success) {
-      const msg = res.data.singleUseResetToken
-        ? `Approved! Single-use reset token: ${res.data.singleUseResetToken}`
-        : 'Password reset request rejected.';
-      showToast(msg, 'success');
-      load();
-    } else showToast(res.data?.message || 'Action failed.', 'error');
+  const runDecision = async (fn, successMsg) => {
+    try {
+      const res = await fn();
+      if (res.data?.success) {
+        showToast(typeof successMsg === 'function' ? successMsg(res.data) : successMsg, 'success');
+        load();
+        return res.data;
+      }
+      showToast(res.data?.message || 'Action failed.', 'error');
+      return null;
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Action failed.', 'error');
+      return null;
+    }
   };
 
-  const decideCorrection = async (id, decision) => {
-    const res = await api.post(`/api/v1/hrms/v2/attendance/corrections/${id}/decide`, { decision });
-    if (res.data?.success) {
-      showToast(`Correction ${decision}.`, 'success');
-      load();
-    } else showToast(res.data?.message || 'Action failed.', 'error');
+  const handleConfirmNote = async (e) => {
+    e.preventDefault();
+    if (!noteModal) return;
+    setSavingNote(true);
+    try {
+      await noteModal.onConfirm(decisionNote.trim());
+      setNoteModal(null);
+      setDecisionNote('');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const filteredAudits = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    if (!q) return audits;
+    return audits.filter((a) =>
+      [a.action, a.entityType, a.entityId, a.actorRole, a.reason].some((v) =>
+        String(v || '').toLowerCase().includes(q)
+      )
+    );
+  }, [audits, auditSearch]);
+
+  const copyToken = () => {
+    if (!tokenModal) return;
+    const text = `Xentra People Password Reset\nEmail: ${tokenModal.email}\nReset Token: ${tokenModal.token}\nExpires: ${new Date(tokenModal.expiresAt).toLocaleString()}`;
+    navigator.clipboard?.writeText(text);
+    showToast('Reset token copied!', 'success');
   };
 
   return (
     <div className="xp-stack">
       <div className="xp-page-head" style={{ marginBottom: 4 }}>
         <div>
-          <h1>HR Approvals & Audit</h1>
-          <p>Review protected profile edits, password reset requests, attendance corrections, and audit history.</p>
+          <h1>HR Approvals &amp; Audit</h1>
+          <p>Central command queue for leave, claims, timesheets, profile edits, password resets, attendance corrections, and immutable audit history.</p>
+        </div>
+        <div className="xp-row">
+          <select
+            className="xp-select"
+            style={{ width: 150, height: 36 }}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending Only</option>
+            <option value="reviewed">Reviewed Only</option>
+          </select>
+          <Button variant="secondary" size="sm" onClick={load} loading={loading}>
+            <RefreshCw size={14} /> Refresh
+          </Button>
         </div>
       </div>
 
+      {/* Summary KPIs */}
+      <div className="xp-grid-4">
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Total Pending</div><div className="xp-kpi-val">{totalPending}</div><div className="xp-kpi-sub">Across all queues</div></div>
+          <div className="xp-kpi-icon" style={{ background: totalPending > 0 ? '#fffbeb' : '#ecfdf5', color: totalPending > 0 ? '#b45309' : '#059669' }}><Clock size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Leave &amp; Claims</div><div className="xp-kpi-val">{counts.leave + counts.claims}</div><div className="xp-kpi-sub">{counts.leave} leave · {counts.claims} claims</div></div>
+          <div className="xp-kpi-icon"><CalendarOff size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Timesheets &amp; Edits</div><div className="xp-kpi-val">{counts.timesheets + counts.profile + counts.corrections}</div><div className="xp-kpi-sub">{counts.timesheets} sheets · {counts.corrections} fixes</div></div>
+          <div className="xp-kpi-icon" style={{ background: '#eff6ff', color: '#026ce7' }}><ClipboardCheck size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div><div className="xp-kpi-label">Resets &amp; Audit</div><div className="xp-kpi-val">{counts.resets}</div><div className="xp-kpi-sub">{audits.length} audit events logged</div></div>
+          <div className="xp-kpi-icon" style={{ background: '#f5f3ff', color: '#6d28d9' }}><ShieldAlert size={20} /></div>
+        </div>
+      </div>
+
+      {/* Tabs */}
       <div className="xp-tabs">
-        <button type="button" className={`xp-tab ${tab === 'leave' ? 'xp-tab--active' : ''}`} onClick={() => setTab('leave')}>
-          <CalendarOff size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Leave Requests ({leaveReqs.filter((r) => r.status === 'pending').length})
+        <button type="button" className={`xp-tab ${tab === 'leave' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('leave')}>
+          <CalendarOff size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Leave ({counts.leave})
         </button>
-        <button type="button" className={`xp-tab ${tab === 'profile' ? 'xp-tab--active' : ''}`} onClick={() => setTab('profile')}>
-          <FileCheck2 size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Profile Changes ({profileReqs.filter((r) => r.status === 'pending').length})
+        <button type="button" className={`xp-tab ${tab === 'claims' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('claims')}>
+          <Receipt size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Claims ({counts.claims})
         </button>
-        <button type="button" className={`xp-tab ${tab === 'resets' ? 'xp-tab--active' : ''}`} onClick={() => setTab('resets')}>
-          <ShieldAlert size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Password Resets ({resetReqs.filter((r) => r.status === 'pending').length})
+        <button type="button" className={`xp-tab ${tab === 'timesheets' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('timesheets')}>
+          <ClipboardCheck size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Timesheets ({counts.timesheets})
         </button>
-        <button type="button" className={`xp-tab ${tab === 'corrections' ? 'xp-tab--active' : ''}`} onClick={() => setTab('corrections')}>
-          <Clock size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Attendance Corrections ({corrections.filter((r) => r.status === 'pending').length})
+        <button type="button" className={`xp-tab ${tab === 'profile' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('profile')}>
+          <FileCheck2 size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Profile ({counts.profile})
         </button>
-        <button type="button" className={`xp-tab ${tab === 'audit' ? 'xp-tab--active' : ''}`} onClick={() => setTab('audit')}>
-          <History size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Audit Log
+        <button type="button" className={`xp-tab ${tab === 'resets' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('resets')}>
+          <ShieldAlert size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Resets ({counts.resets})
+        </button>
+        <button type="button" className={`xp-tab ${tab === 'corrections' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('corrections')}>
+          <Clock size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Attendance ({counts.corrections})
+        </button>
+        <button type="button" className={`xp-tab ${tab === 'audit' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('audit')}>
+          <History size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Audit Log ({audits.length})
         </button>
       </div>
 
+      {/* 1. LEAVE */}
       {tab === 'leave' && (
-        <Card title="Leave & Emergency Leave Requests" subtitle="Approving automatically deducts annual balance, notifies the employee, and logs to the audit trail.">
+        <Card title="Leave & Emergency Leave Requests" subtitle="Approving deducts annual balance, notifies the employee, and logs to Audit Trail.">
           <div className="xp-table-wrap" style={{ border: 'none' }}>
             <table className="xp-table">
-              <thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+              <thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason / Note</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>
-                {leaveReqs.map((l) => (
+                {filterByStatus(leaveReqs, (l) => l.status === 'pending').map((l) => (
                   <tr key={l.id}>
-                    <td>
-                      <strong>{l.employee_name || l.employee_id}</strong>
-                      <div className="xp-muted" style={{ fontSize: 11.5 }}>{l.employee_id}</div>
-                    </td>
+                    <td><strong>{l.employee_name || l.employee_id}</strong><div className="xp-muted" style={{ fontSize: 11.5 }}>{l.employee_id}</div></td>
                     <td><Badge tone={l.is_emergency ? 'danger' : 'neutral'}>{l.is_emergency ? 'Emergency' : l.leave_type}</Badge></td>
                     <td style={{ whiteSpace: 'nowrap' }}>{String(l.start_date).slice(0, 10)} → {String(l.end_date).slice(0, 10)}</td>
                     <td>{l.total_days}</td>
-                    <td>{l.reason || '—'}</td>
+                    <td style={{ maxWidth: 200 }}>
+                      <div>{l.reason || '—'}</div>
+                      {l.review_note && <div className="xp-muted" style={{ fontSize: 11.5 }}>HR: {l.review_note}</div>}
+                    </td>
                     <td><Badge tone={l.status === 'approved' ? 'success' : l.status === 'rejected' ? 'danger' : 'warning'}>{l.status}</Badge></td>
                     <td>
                       <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         {l.status === 'pending' && (
                           <>
-                            <Button size="sm" onClick={() => decideLeave(l.id, 'approved')}><Check size={14} /> Approve</Button>
-                            <Button size="sm" variant="danger" onClick={() => decideLeave(l.id, 'rejected')}><X size={14} /> Reject</Button>
+                            <Button
+                              size="sm"
+                              onClick={() => runDecision(() => api.post(`/api/v1/hrms/leave/requests/${l.id}/decide`, { decision: 'approved' }), 'Leave approved & employee notified.')}
+                            >
+                              <Check size={14} /> Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              onClick={() =>
+                                openNoteModal({
+                                  title: 'Reject Leave Request',
+                                  subtitle: `${l.employee_name || l.employee_id} · ${String(l.start_date).slice(0, 10)}`,
+                                  confirmLabel: 'Reject Leave',
+                                  variant: 'danger',
+                                  onConfirm: (note) =>
+                                    runDecision(() => api.post(`/api/v1/hrms/leave/requests/${l.id}/decide`, { decision: 'rejected', note }), 'Leave rejected & employee notified.'),
+                                })
+                              }
+                            >
+                              <X size={14} /> Reject
+                            </Button>
                           </>
                         )}
                         {l.status === 'approved' && l.excess_treatment === 'pending_hr' && (
                           <>
-                            <Button size="sm" variant="secondary" onClick={() => decideLeave(l.id, 'approved', 'paid')}>Mark Paid</Button>
-                            <Button size="sm" variant="secondary" onClick={() => decideLeave(l.id, 'approved', 'unpaid')}>Mark Unpaid</Button>
+                            <Button size="sm" variant="secondary" onClick={() => runDecision(() => api.post(`/api/v1/hrms/leave/requests/${l.id}/decide`, { decision: 'approved', excessTreatment: 'paid' }), 'Marked excess as paid.')}>Mark Paid</Button>
+                            <Button size="sm" variant="secondary" onClick={() => runDecision(() => api.post(`/api/v1/hrms/leave/requests/${l.id}/decide`, { decision: 'approved', excessTreatment: 'unpaid' }), 'Marked excess as unpaid.')}>Mark Unpaid</Button>
                           </>
                         )}
                       </div>
                     </td>
                   </tr>
                 ))}
-                {leaveReqs.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No leave requests waiting for review.</td></tr>}
+                {filterByStatus(leaveReqs, (l) => l.status === 'pending').length === 0 && (
+                  <tr><td colSpan={7} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching leave requests.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       )}
 
+      {/* 2. CLAIMS */}
+      {tab === 'claims' && (
+        <Card title="Expense Claims" subtitle="Self-approval is strictly blocked on the server. Approved claims flow into Payroll." action={<Link to="/dashboard/claims" className="xp-auth-link">Open Claims</Link>}>
+          <div className="xp-table-wrap" style={{ border: 'none' }}>
+            <table className="xp-table">
+              <thead><tr><th>Employee</th><th>Category</th><th>Amount</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {filterByStatus(claims, (c) => c.status === 'pending').map((c) => (
+                  <tr key={c.id}>
+                    <td><strong>{c.employee_name || c.employee_id}</strong><div className="xp-muted" style={{ fontSize: 11.5 }}>{c.employee_id}</div></td>
+                    <td>{c.category}</td>
+                    <td><strong>{c.currency || 'SGD'} {Number(c.amount).toFixed(2)}</strong></td>
+                    <td>{c.description || '—'}</td>
+                    <td><Badge tone={c.status === 'approved' || c.status === 'paid' ? 'success' : c.status === 'rejected' ? 'danger' : 'warning'}>{c.status}</Badge></td>
+                    <td>
+                      {c.status === 'pending' && (
+                        <div className="xp-row" style={{ gap: 6 }}>
+                          <Button size="sm" onClick={() => runDecision(() => api.post(`/api/v1/hrms/claims/${c.id}/decide`, { decision: 'approved' }), 'Claim approved.')}>
+                            <Check size={14} /> Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() =>
+                              openNoteModal({
+                                title: 'Reject Expense Claim',
+                                subtitle: `${c.employee_name || c.employee_id} · ${c.currency || 'SGD'} ${Number(c.amount).toFixed(2)}`,
+                                confirmLabel: 'Reject Claim',
+                                variant: 'danger',
+                                onConfirm: (note) =>
+                                  runDecision(() => api.post(`/api/v1/hrms/claims/${c.id}/decide`, { decision: 'rejected', note }), 'Claim rejected.'),
+                              })
+                            }
+                          >
+                            <X size={14} /> Reject
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {filterByStatus(claims, (c) => c.status === 'pending').length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching expense claims.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* 3. TIMESHEETS */}
+      {tab === 'timesheets' && (
+        <Card title="Timesheets Awaiting HR Approval" subtitle="Submitted or supervisor-certified timesheets ready for HR sign-off." action={<Link to="/dashboard/timesheet" className="xp-auth-link">Open Timesheets</Link>}>
+          <div className="xp-table-wrap" style={{ border: 'none' }}>
+            <table className="xp-table">
+              <thead><tr><th>Employee</th><th>Period</th><th>Normal / OT</th><th>Leave</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {filterByStatus(timesheets, (t) => ['submitted', 'supervisor_certified'].includes(t.status)).map((t) => (
+                  <tr key={t.id}>
+                    <td><strong>{t.employee_name || t.employee_id}</strong><div className="xp-muted" style={{ fontSize: 11.5 }}>{t.employee_id} · v{t.version}</div></td>
+                    <td>{t.period_month}</td>
+                    <td>{Number(t.total_normal_hours || 0).toFixed(1)}h / <strong>{Number(t.total_ot_hours || 0).toFixed(1)}h</strong></td>
+                    <td>{t.total_leave_days ?? 0}d</td>
+                    <td><Badge tone={t.status === 'payroll_locked' || t.status === 'hr_approved' ? 'success' : t.status === 'returned' ? 'danger' : 'primary'}>{t.status}</Badge></td>
+                    <td>
+                      {['submitted', 'supervisor_certified'].includes(t.status) && (
+                        <div className="xp-row" style={{ gap: 6 }}>
+                          <Button size="sm" onClick={() => runDecision(() => api.post(`/api/v1/hrms/timesheets/${t.id}/transition`, { action: 'approve' }), 'Timesheet HR approved.')}>
+                            <Check size={14} /> Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() =>
+                              openNoteModal({
+                                title: 'Return Timesheet',
+                                subtitle: `${t.employee_name || t.employee_id} · ${t.period_month}`,
+                                confirmLabel: 'Return Timesheet',
+                                variant: 'danger',
+                                required: true,
+                                onConfirm: (reason) =>
+                                  runDecision(() => api.post(`/api/v1/hrms/timesheets/${t.id}/transition`, { action: 'return', reason }), 'Timesheet returned for correction.'),
+                              })
+                            }
+                          >
+                            Return
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {filterByStatus(timesheets, (t) => ['submitted', 'supervisor_certified'].includes(t.status)).length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching timesheets.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* 4. PROFILE CHANGES */}
       {tab === 'profile' && (
         <Card title="Employee Profile Change Requests" subtitle="Old vs. new values are audited; approved changes publish automatically.">
           <div className="xp-table-wrap" style={{ border: 'none' }}>
             <table className="xp-table">
               <thead><tr><th>Employee</th><th>Field</th><th>Old Value</th><th>Requested Value</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>
-                {profileReqs.map((r) => (
+                {filterByStatus(profileReqs, (r) => r.status === 'pending').map((r) => (
                   <tr key={r.id}>
-                    <td><strong>{r.employee_name || r.employee_id}</strong></td>
+                    <td><strong>{r.employee_name || r.employee_id}</strong><div className="xp-muted" style={{ fontSize: 11.5 }}>{r.category}</div></td>
                     <td>{r.field_name}</td>
                     <td>{r.old_value || '—'}</td>
                     <td><strong>{r.new_value}</strong></td>
                     <td><Badge tone={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'}>{r.status}</Badge></td>
                     <td>
                       {r.status === 'pending' && (
-                        <div className="xp-row">
-                          <Button size="sm" onClick={() => decideProfile(r.id, 'approved')}><Check size={14} /> Approve</Button>
-                          <Button size="sm" variant="danger" onClick={() => decideProfile(r.id, 'rejected')}><X size={14} /> Reject</Button>
+                        <div className="xp-row" style={{ gap: 6 }}>
+                          <Button size="sm" onClick={() => runDecision(() => api.post(`/api/v1/hrms/profile-requests/${r.id}/decide`, { decision: 'approved' }), 'Profile change approved & published.')}>
+                            <Check size={14} /> Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() =>
+                              openNoteModal({
+                                title: 'Reject Profile Change',
+                                subtitle: `${r.employee_name || r.employee_id} · ${r.field_name}`,
+                                confirmLabel: 'Reject Change',
+                                variant: 'danger',
+                                onConfirm: (note) =>
+                                  runDecision(() => api.post(`/api/v1/hrms/profile-requests/${r.id}/decide`, { decision: 'rejected', note }), 'Profile change rejected.'),
+                              })
+                            }
+                          >
+                            <X size={14} /> Reject
+                          </Button>
                         </div>
                       )}
                     </td>
                   </tr>
                 ))}
-                {profileReqs.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No profile change requests.</td></tr>}
+                {filterByStatus(profileReqs, (r) => r.status === 'pending').length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching profile change requests.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       )}
 
+      {/* 5. PASSWORD RESETS */}
       {tab === 'resets' && (
-        <Card title="HR-Authorised Password Reset Requests" subtitle="Employees cannot self-reset passwords; HR verifies identity and issues a single-use expiring token.">
+        <Card title="HR-Authorised Password Reset Requests" subtitle="Employees cannot self-reset passwords; HR authorizes a single-use expiring token.">
           <div className="xp-table-wrap" style={{ border: 'none' }}>
             <table className="xp-table">
               <thead><tr><th>Email</th><th>Employee ID</th><th>Reason</th><th>Status</th><th>Requested</th><th>Action</th></tr></thead>
               <tbody>
-                {resetReqs.map((r) => (
+                {filterByStatus(resetReqs, (r) => r.status === 'pending').map((r) => (
                   <tr key={r.id}>
                     <td><strong>{r.email}</strong></td>
                     <td>{r.employeeId || '—'}</td>
                     <td>{r.reason || '—'}</td>
                     <td><Badge tone={r.status === 'approved' || r.status === 'completed' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'}>{r.status}</Badge></td>
-                    <td>{new Date(r.requestedAt).toLocaleString()}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{new Date(r.requestedAt).toLocaleString()}</td>
                     <td>
                       {r.status === 'pending' && (
-                        <div className="xp-row">
-                          <Button size="sm" onClick={() => decideReset(r.id, 'approved')}>Authorize</Button>
-                          <Button size="sm" variant="danger" onClick={() => decideReset(r.id, 'rejected')}>Reject</Button>
+                        <div className="xp-row" style={{ gap: 6 }}>
+                          <Button
+                            size="sm"
+                            onClick={async () => {
+                              const data = await runDecision(
+                                () => api.post(`/api/v1/hrms/lifecycle/reset-requests/${r.id}/decide`, { decision: 'approved' }),
+                                'Password reset authorized!'
+                              );
+                              if (data?.singleUseResetToken) {
+                                setTokenModal({ email: r.email, token: data.singleUseResetToken, expiresAt: data.expiresAt });
+                              }
+                            }}
+                          >
+                            Authorize
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() =>
+                              openNoteModal({
+                                title: 'Reject Password Reset',
+                                subtitle: r.email,
+                                confirmLabel: 'Reject Reset',
+                                variant: 'danger',
+                                onConfirm: (note) =>
+                                  runDecision(() => api.post(`/api/v1/hrms/lifecycle/reset-requests/${r.id}/decide`, { decision: 'rejected', note }), 'Password reset rejected.'),
+                              })
+                            }
+                          >
+                            Reject
+                          </Button>
                         </div>
                       )}
                     </td>
                   </tr>
                 ))}
-                {resetReqs.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No password reset requests.</td></tr>}
+                {filterByStatus(resetReqs, (r) => r.status === 'pending').length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching password reset requests.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       )}
 
+      {/* 6. ATTENDANCE CORRECTIONS */}
       {tab === 'corrections' && (
         <Card title="Attendance Correction Requests" subtitle="Original GPS events stay immutable; approved corrections record adjusted hours separately.">
           <div className="xp-table-wrap" style={{ border: 'none' }}>
             <table className="xp-table">
               <thead><tr><th>Employee</th><th>Date</th><th>Requested Hrs</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>
-                {corrections.map((c) => (
+                {filterByStatus(corrections, (c) => c.status === 'pending').map((c) => (
                   <tr key={c.id}>
                     <td><strong>{c.employee_name || c.employee_id}</strong></td>
-                    <td>{String(c.work_date).slice(0, 10)}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{String(c.work_date).slice(0, 10)}</td>
                     <td>{c.requested_hours ?? '—'}</td>
                     <td>{c.reason}</td>
                     <td><Badge tone={c.status === 'approved' ? 'success' : c.status === 'rejected' ? 'danger' : 'warning'}>{c.status}</Badge></td>
                     <td>
                       {c.status === 'pending' && (
-                        <div className="xp-row">
-                          <Button size="sm" onClick={() => decideCorrection(c.id, 'approved')}>Approve</Button>
-                          <Button size="sm" variant="danger" onClick={() => decideCorrection(c.id, 'rejected')}>Reject</Button>
+                        <div className="xp-row" style={{ gap: 6 }}>
+                          <Button size="sm" onClick={() => runDecision(() => api.post(`/api/v1/hrms/v2/attendance/corrections/${c.id}/decide`, { decision: 'approved' }), 'Correction approved.')}>
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() =>
+                              openNoteModal({
+                                title: 'Reject Attendance Correction',
+                                subtitle: `${c.employee_name || c.employee_id} · ${String(c.work_date).slice(0, 10)}`,
+                                confirmLabel: 'Reject Correction',
+                                variant: 'danger',
+                                onConfirm: (note) =>
+                                  runDecision(() => api.post(`/api/v1/hrms/v2/attendance/corrections/${c.id}/decide`, { decision: 'rejected', note }), 'Correction rejected.'),
+                              })
+                            }
+                          >
+                            Reject
+                          </Button>
                         </div>
                       )}
                     </td>
                   </tr>
                 ))}
-                {corrections.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No correction requests.</td></tr>}
+                {filterByStatus(corrections, (c) => c.status === 'pending').length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching correction requests.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       )}
 
+      {/* 7. AUDIT LOG */}
       {tab === 'audit' && (
-        <Card title="Immutable Audit Trail" subtitle="Append-only log of security, profile, attendance, leave, and payroll actions.">
+        <Card
+          title="Immutable Audit Trail"
+          subtitle="Append-only log of security, profile, attendance, leave, supervisor, statutory, and payroll actions."
+          action={
+            <div style={{ width: 240 }}>
+              <Input icon={Search} placeholder="Filter action, entity, role…" value={auditSearch} onChange={(e) => setAuditSearch(e.target.value)} />
+            </div>
+          }
+        >
           <div className="xp-table-wrap" style={{ border: 'none' }}>
             <table className="xp-table">
               <thead><tr><th>Time</th><th>Action</th><th>Entity</th><th>Role</th><th>Reason</th></tr></thead>
               <tbody>
-                {audits.map((a) => (
+                {filteredAudits.map((a) => (
                   <tr key={a.id}>
                     <td style={{ whiteSpace: 'nowrap' }}>{new Date(a.createdAt).toLocaleString()}</td>
                     <td><Badge tone="primary">{a.action}</Badge></td>
-                    <td>{a.entityType} {a.entityId ? `· ${String(a.entityId).slice(0, 8)}` : ''}</td>
+                    <td>{a.entityType} {a.entityId ? `· ${String(a.entityId).slice(0, 12)}` : ''}</td>
                     <td>{a.actorRole || '—'}</td>
                     <td>{a.reason || '—'}</td>
                   </tr>
                 ))}
-                {audits.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No audit events recorded yet.</td></tr>}
+                {filteredAudits.length === 0 && (
+                  <tr><td colSpan={5} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching audit events.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       )}
+
+      {/* Review Note Modal */}
+      <Modal
+        open={Boolean(noteModal)}
+        onClose={() => setNoteModal(null)}
+        title={noteModal?.title || 'Decision Note'}
+        subtitle={noteModal?.subtitle || ''}
+      >
+        <form onSubmit={handleConfirmNote} className="xp-stack">
+          <div className="xp-field">
+            <label className="xp-label">
+              Note / Reason {noteModal?.required && <span className="xp-req">*</span>}
+            </label>
+            <textarea
+              className="xp-textarea"
+              placeholder="Add context recorded in the Audit Trail and shared with the employee…"
+              value={decisionNote}
+              onChange={(e) => setDecisionNote(e.target.value)}
+              required={Boolean(noteModal?.required)}
+            />
+          </div>
+          <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
+            <Button variant="secondary" onClick={() => setNoteModal(null)}>Cancel</Button>
+            <Button type="submit" variant={noteModal?.variant || 'primary'} loading={savingNote}>
+              {noteModal?.confirmLabel || 'Confirm'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* One-time Reset Token Modal */}
+      <Modal
+        open={Boolean(tokenModal)}
+        onClose={() => setTokenModal(null)}
+        title="Single-Use Password Reset Token"
+        subtitle="Share securely with the employee — shown only once and expires in 24 hours."
+      >
+        {tokenModal && (
+          <div className="xp-stack">
+            <div style={{ padding: 14, borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 13.5, lineHeight: 1.8 }}>
+              <div><strong>Email:</strong> {tokenModal.email}</div>
+              <div><strong>Token:</strong> <code style={{ wordBreak: 'break-all' }}>{tokenModal.token}</code></div>
+              <div><strong>Expires:</strong> {new Date(tokenModal.expiresAt).toLocaleString()}</div>
+            </div>
+            <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
+              <Button variant="secondary" onClick={copyToken}><Copy size={14} /> Copy Token</Button>
+              <Button onClick={() => setTokenModal(null)}>Done</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
