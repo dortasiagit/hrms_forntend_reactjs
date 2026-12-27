@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BarChart3,
   ShieldCheck,
@@ -19,6 +20,8 @@ import {
   Paperclip,
   Clock,
   CheckCircle2,
+  MapPin,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -848,21 +851,249 @@ export function ClaimsPage() {
 }
 
 export function IntelligencePage() {
+  const { showToast } = useAuth();
+  const [period, setPeriod] = useState(''); // '' = All Time, 'YYYY-MM' = specific month
   const [metrics, setMetrics] = useState(null);
-  useEffect(() => {
-    api.get('/api/v1/hrms/intelligence/summary').then((r) => setMetrics(r.data?.metrics || null)).catch(() => {});
-  }, []);
+  const [loading, setLoading] = useState(true);
+
+  const load = async (targetPeriod = period) => {
+    setLoading(true);
+    try {
+      const qs = targetPeriod ? `?period=${targetPeriod}` : '';
+      const r = await api.get(`/api/v1/hrms/intelligence/summary${qs}`);
+      if (r.data?.success) setMetrics(r.data.metrics || null);
+      else showToast(r.data?.message || 'Failed to load analytics.', 'error');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to load analytics.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(period); }, [period]);
+
+  const maxDept = Math.max(1, ...(metrics?.byDepartment || []).map((d) => d.count));
+  const statCov = metrics?.statutoryCoverage || { CPF: 0, SDL: 0, SHG: 0 };
+
+  const handleExport = () => {
+    if (!metrics) return;
+    exportToExcel({
+      sheetName: 'Intelligence',
+      fileName: `workforce_intelligence_${period || 'all'}.xlsx`,
+      columns: [
+        { header: 'Metric', key: 'metric', width: 32 },
+        { header: 'Value', key: 'value', width: 20 },
+      ],
+      rows: [
+        { metric: 'Period', value: period || 'All Time' },
+        { metric: 'Active Headcount', value: metrics.activeHeadcount },
+        { metric: 'Probation Count', value: metrics.probationCount },
+        { metric: 'Logged Hours (Web + Mobile)', value: metrics.totalLoggedHours },
+        { metric: 'Total OT Hours', value: metrics.totalOtHours },
+        { metric: 'Flagged Attendance / Open Sessions', value: metrics.flaggedAttendanceCount },
+        { metric: 'Pending Leave Requests', value: metrics.pendingLeaveCount },
+        { metric: 'Approved Leave Days', value: metrics.approvedLeaveDays },
+        { metric: 'Emergency Leave Count', value: metrics.emergencyLeaveCount },
+        { metric: 'Pending Claims (SGD)', value: metrics.pendingClaimsAmount },
+        { metric: 'Approved Claims (SGD)', value: metrics.approvedClaimsAmount },
+        { metric: 'Paid Claims (SGD)', value: metrics.paidClaimsAmount },
+        { metric: 'Gross Payroll (SGD)', value: metrics.totalGrossPayroll },
+        { metric: 'Net Payroll Liability (SGD)', value: metrics.totalPayrollLiability },
+        { metric: 'Payroll Paid (SGD)', value: metrics.totalPayrollPaid },
+        { metric: 'Outstanding Payroll (SGD)', value: metrics.outstandingPayroll },
+        { metric: 'Employer Total Cost (SGD)', value: metrics.totalEmployerCost },
+        { metric: 'Timesheets Locked', value: metrics.timesheetsLocked },
+        { metric: 'Active Sites', value: metrics.totalSites },
+        { metric: 'Assigned Employees on Sites', value: metrics.assignedEmployeesCount },
+      ],
+    });
+  };
 
   return (
     <div className="xp-stack">
       <div className="xp-page-head" style={{ marginBottom: 4 }}>
-        <div><h1>Workforce Intelligence</h1><p>Management-only trends across attendance, leave, and payroll.</p></div>
+        <div>
+          <h1>Workforce Intelligence</h1>
+          <p>Live management analytics across headcount, attendance, sites, leave, claims, timesheets, and payroll.</p>
+        </div>
+        <div className="xp-row" style={{ flexWrap: 'wrap' }}>
+          <div style={{ width: 168 }}>
+            <Input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} />
+          </div>
+          {period && (
+            <Button variant="ghost" size="sm" onClick={() => setPeriod('')}>All Time</Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={handleExport} disabled={!metrics}>
+            <Download size={14} /> Export
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => load(period)} loading={loading}>
+            <RefreshCw size={14} /> Refresh
+          </Button>
+        </div>
       </div>
+
+      {/* Primary KPIs */}
       <div className="xp-grid-4">
-        <div className="xp-kpi"><div><div className="xp-kpi-label">Active Headcount</div><div className="xp-kpi-val">{metrics?.activeHeadcount ?? 0}</div></div><div className="xp-kpi-icon"><BarChart3 size={20} /></div></div>
-        <div className="xp-kpi"><div><div className="xp-kpi-label">Logged Hours</div><div className="xp-kpi-val">{metrics?.totalLoggedHours ?? 0}h</div></div><div className="xp-kpi-icon"><TrendingUp size={20} /></div></div>
-        <div className="xp-kpi"><div><div className="xp-kpi-label">Flagged Attendance</div><div className="xp-kpi-val">{metrics?.flaggedAttendanceCount ?? 0}</div></div><div className="xp-kpi-icon" style={{ background: '#fffbeb', color: '#b45309' }}><ShieldCheck size={20} /></div></div>
-        <div className="xp-kpi"><div><div className="xp-kpi-label">Outstanding Payroll</div><div className="xp-kpi-val">SGD {metrics?.outstandingPayroll ?? 0}</div></div><div className="xp-kpi-icon" style={{ background: '#fef2f2', color: '#b91c1c' }}><Receipt size={20} /></div></div>
+        <div className="xp-kpi">
+          <div>
+            <div className="xp-kpi-label">Active Headcount</div>
+            <div className="xp-kpi-val">{metrics?.activeHeadcount ?? 0}</div>
+            <div className="xp-kpi-sub">{metrics?.probationCount ?? 0} on probation</div>
+          </div>
+          <div className="xp-kpi-icon"><BarChart3 size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div>
+            <div className="xp-kpi-label">Logged Hours</div>
+            <div className="xp-kpi-val">{metrics?.totalLoggedHours ?? 0}h</div>
+            <div className="xp-kpi-sub">Web + mobile combined</div>
+          </div>
+          <div className="xp-kpi-icon"><TrendingUp size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div>
+            <div className="xp-kpi-label">Actual OT Hours</div>
+            <div className="xp-kpi-val">{metrics?.totalOtHours ?? 0}h</div>
+            <div className="xp-kpi-sub">{metrics?.timesheetsLocked ?? 0} locked timesheet(s)</div>
+          </div>
+          <div className="xp-kpi-icon" style={{ background: '#eff6ff', color: '#026ce7' }}><Clock size={20} /></div>
+        </div>
+        <div className="xp-kpi">
+          <div>
+            <div className="xp-kpi-label">Outstanding Payroll</div>
+            <div className="xp-kpi-val" style={{ fontSize: 22 }}>SGD {Number(metrics?.outstandingPayroll ?? 0).toFixed(2)}</div>
+            <div className="xp-kpi-sub">Paid: SGD {Number(metrics?.totalPayrollPaid ?? 0).toFixed(2)}</div>
+          </div>
+          <div className="xp-kpi-icon" style={{ background: '#fef2f2', color: '#b91c1c' }}><Receipt size={20} /></div>
+        </div>
+      </div>
+
+      {/* Action Queues Drill-down */}
+      <div className="xp-grid-4">
+        <Link to="/dashboard/approvals?tab=leave" className="xp-card" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <div className="xp-row-between">
+            <span className="xp-muted">Pending Leave</span>
+            <Badge tone={(metrics?.pendingLeaveCount || 0) > 0 ? 'warning' : 'success'}>{metrics?.pendingLeaveCount ?? 0}</Badge>
+          </div>
+          <div className="xp-muted" style={{ fontSize: 12, marginTop: 6 }}>
+            {metrics?.approvedLeaveDays ?? 0}d approved · {metrics?.emergencyLeaveCount ?? 0} emergency
+          </div>
+        </Link>
+        <Link to="/dashboard/approvals?tab=claims" className="xp-card" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <div className="xp-row-between">
+            <span className="xp-muted">Pending Claims</span>
+            <Badge tone={(metrics?.pendingClaimsCount || 0) > 0 ? 'warning' : 'success'}>{metrics?.pendingClaimsCount ?? 0}</Badge>
+          </div>
+          <div className="xp-muted" style={{ fontSize: 12, marginTop: 6 }}>
+            SGD {Number(metrics?.pendingClaimsAmount ?? 0).toFixed(2)} awaiting review
+          </div>
+        </Link>
+        <Link to="/dashboard/attendance" className="xp-card" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <div className="xp-row-between">
+            <span className="xp-muted">Attendance Alerts</span>
+            <Badge tone={(metrics?.flaggedAttendanceCount || 0) > 0 ? 'danger' : 'success'}>{metrics?.flaggedAttendanceCount ?? 0}</Badge>
+          </div>
+          <div className="xp-muted" style={{ fontSize: 12, marginTop: 6 }}>
+            Flagged events / open check-ins
+          </div>
+        </Link>
+        <Link to="/dashboard/statutory-rates" className="xp-card" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <div className="xp-row-between">
+            <span className="xp-muted">SG Rate Coverage</span>
+            <Badge tone={statCov.CPF > 0 && statCov.SDL > 0 ? 'success' : 'warning'}>
+              CPF {statCov.CPF} · SDL {statCov.SDL} · SHG {statCov.SHG}
+            </Badge>
+          </div>
+          <div className="xp-muted" style={{ fontSize: 12, marginTop: 6 }}>
+            {metrics?.expiringDocsCount ?? 0} doc(s) expiring within 90d
+          </div>
+        </Link>
+      </div>
+
+      <div className="xp-grid-2">
+        {/* Department Breakdown */}
+        <Card title="Headcount by Department" subtitle="Live distribution across teams" action={<Link to="/dashboard/departments" className="xp-auth-link">Manage</Link>}>
+          <div className="xp-stack" style={{ gap: 12 }}>
+            {(metrics?.byDepartment || []).map((d) => (
+              <div key={d.department}>
+                <div className="xp-row-between" style={{ fontSize: 13, marginBottom: 4 }}>
+                  <strong>{d.department}</strong>
+                  <span className="xp-muted">{d.count} member(s)</span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: '#f1f5f9', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(8, Math.round((d.count / maxDept) * 100))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #026ce7, #38bdf8)',
+                      borderRadius: 999,
+                      transition: 'width 0.4s ease',
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+            {(!metrics?.byDepartment || metrics.byDepartment.length === 0) && (
+              <span className="xp-muted">No department data available.</span>
+            )}
+          </div>
+        </Card>
+
+        {/* Site Coverage */}
+        <Card title="Site Allocation Coverage" subtitle={`${metrics?.assignedEmployeesCount ?? 0} unique employee(s) assigned across ${metrics?.totalSites ?? 0} site(s)`} action={<Link to="/dashboard/employees" className="xp-auth-link">Assign</Link>}>
+          <div className="xp-stack" style={{ gap: 10 }}>
+            {(metrics?.bySite || []).map((s) => (
+              <div key={s.id} className="xp-row-between" style={{ padding: '8px 10px', borderRadius: 10, background: '#f8fafc', fontSize: 13 }}>
+                <div className="xp-row" style={{ gap: 8 }}>
+                  <MapPin size={15} color="#026ce7" />
+                  <strong>{s.name}</strong>
+                </div>
+                <div className="xp-row" style={{ gap: 6 }}>
+                  <Badge tone="neutral">{s.mode} · {s.radiusM}m</Badge>
+                  <Badge tone={s.assignedCount > 0 ? 'primary' : 'warning'}>{s.assignedCount} assigned</Badge>
+                </div>
+              </div>
+            ))}
+            {(!metrics?.bySite || metrics.bySite.length === 0) && (
+              <span className="xp-muted">No sites configured yet.</span>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      <div className="xp-grid-2">
+        {/* Payroll & Claims */}
+        <Card title="Payroll & Claims Financial Summary" subtitle={period ? `Period: ${period}` : 'All recorded periods'} action={<Link to="/dashboard/payroll" className="xp-auth-link">Open Payroll</Link>}>
+          <div className="xp-stack" style={{ gap: 8, fontSize: 13.5 }}>
+            <div className="xp-row-between"><span className="xp-muted">Gross Payroll</span><strong>SGD {Number(metrics?.totalGrossPayroll ?? 0).toFixed(2)}</strong></div>
+            <div className="xp-row-between"><span className="xp-muted">Net Payroll Liability</span><strong>SGD {Number(metrics?.totalPayrollLiability ?? 0).toFixed(2)}</strong></div>
+            <div className="xp-row-between"><span className="xp-muted">Total Employer Cost</span><strong>SGD {Number(metrics?.totalEmployerCost ?? 0).toFixed(2)}</strong></div>
+            <div className="xp-row-between" style={{ borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+              <span className="xp-muted">Claims (Pending / Approved / Paid)</span>
+              <span>
+                SGD {Number(metrics?.pendingClaimsAmount ?? 0).toFixed(0)} / {Number(metrics?.approvedClaimsAmount ?? 0).toFixed(0)} / <strong>{Number(metrics?.paidClaimsAmount ?? 0).toFixed(0)}</strong>
+              </span>
+            </div>
+          </div>
+        </Card>
+
+        {/* Timesheet Pipeline */}
+        <Card title="Timesheet Approval Pipeline" subtitle={period ? `Period: ${period}` : 'All recorded periods'} action={<Link to="/dashboard/timesheet" className="xp-auth-link">Open Timesheets</Link>}>
+          <div className="xp-grid-3">
+            <div style={{ padding: 14, borderRadius: 12, background: '#f8fafc', textAlign: 'center' }}>
+              <div className="xp-muted" style={{ fontSize: 12 }}>Draft</div>
+              <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{metrics?.timesheetsDraft ?? 0}</div>
+            </div>
+            <div style={{ padding: 14, borderRadius: 12, background: '#eff6ff', textAlign: 'center' }}>
+              <div style={{ fontSize: 12, color: '#026ce7' }}>In Review</div>
+              <div style={{ fontSize: 26, fontWeight: 700, color: '#026ce7', marginTop: 4 }}>{metrics?.timesheetsPending ?? 0}</div>
+            </div>
+            <div style={{ padding: 14, borderRadius: 12, background: '#ecfdf5', textAlign: 'center' }}>
+              <div style={{ fontSize: 12, color: '#059669' }}>Locked</div>
+              <div style={{ fontSize: 26, fontWeight: 700, color: '#059669', marginTop: 4 }}>{metrics?.timesheetsLocked ?? 0}</div>
+            </div>
+          </div>
+        </Card>
       </div>
     </div>
   );
