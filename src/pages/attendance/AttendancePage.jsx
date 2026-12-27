@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, MapPin, LogIn, LogOut, Settings, Users, Navigation } from 'lucide-react';
+import { Clock, MapPin, LogIn, LogOut, Settings, Users, Navigation, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Card, Badge, Modal, Drawer, Input, Select } from '../../components/ui/UIKit.jsx';
@@ -194,6 +194,9 @@ export default function AttendancePage() {
           <p>Live site presence, punch logs, site geofences, and employee assignments for {overview?.date || 'today'}.</p>
         </div>
         <div className="xp-row">
+          <Button variant="ghost" size="sm" onClick={load} loading={loading}>
+            <RefreshCw size={14} /> Refresh
+          </Button>
           {isAdmin && (
             <Button variant="secondary" size="sm" onClick={openManageSites}>
               <Settings size={15} /> Manage Sites
@@ -275,7 +278,7 @@ export default function AttendancePage() {
                   Lat: <strong>{s.latitude != null ? Number(s.latitude).toFixed(5) : '—'}</strong> · Lng: <strong>{s.longitude != null ? Number(s.longitude).toFixed(5) : '—'}</strong>
                 </div>
                 <div className="xp-muted" style={{ fontSize: 12 }}>
-                  Radius: <strong>{s.radiusM}m</strong> · Shift: {s.startTime}–{s.endTime} · Assigned: <strong>{s.assignedCount}</strong>
+                  Radius: <strong>{s.radiusM}m</strong> · Shift: {s.startTime}–{s.endTime} · Assigned: <strong>{s.assignedCount}</strong> · Active: <strong>{s.activeCount ?? 0}</strong>
                 </div>
                 <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                   {isAdmin && (
@@ -300,7 +303,7 @@ export default function AttendancePage() {
         )}
       </Card>
 
-      <Card title="Recent Clocks" subtitle="Newest check-ins and check-outs">
+      <Card title="Recent Clocks" subtitle="Newest check-ins and check-outs across mobile and web">
         {loading ? (
           <div style={{ padding: 24, textAlign: 'center' }}><div className="xp-spinner" style={{ margin: '0 auto' }} /></div>
         ) : (
@@ -310,6 +313,7 @@ export default function AttendancePage() {
                 <tr>
                   <th>Employee</th>
                   <th>Site</th>
+                  <th>Source</th>
                   <th>Check In</th>
                   <th>Check Out</th>
                   <th>Status</th>
@@ -317,20 +321,29 @@ export default function AttendancePage() {
               </thead>
               <tbody>
                 {(overview?.recentClocks || []).map((c, idx) => (
-                  <tr key={idx}>
+                  <tr key={c.eventId || `${c.employeeId}-${idx}`}>
                     <td><strong>{c.employeeName}</strong><div className="xp-muted" style={{ fontSize: 12 }}>{c.employeeId}</div></td>
                     <td>{c.siteName}</td>
+                    <td>
+                      <Badge tone={c.source === 'MOBILE' ? 'primary' : 'neutral'}>
+                        {c.source === 'MOBILE' ? `Mobile ${c.mode || 'GPS'}` : 'Web'}
+                      </Badge>
+                    </td>
                     <td>{c.checkIn ? new Date(c.checkIn).toLocaleTimeString() : '—'}</td>
                     <td>{c.checkOut ? new Date(c.checkOut).toLocaleTimeString() : '—'}</td>
                     <td>
-                      <Badge tone={c.checkOut ? 'neutral' : 'success'}>
-                        {c.checkOut ? (c.earlyOut ? 'Early Out' : 'Completed') : 'On Site'}
-                      </Badge>
+                      {c.verificationStatus === 'needs_review' ? (
+                        <Badge tone="warning">Needs Review</Badge>
+                      ) : (
+                        <Badge tone={c.checkOut ? 'neutral' : 'success'}>
+                          {c.checkOut ? (c.earlyOut ? 'Early Out' : 'Completed') : 'On Site'}
+                        </Badge>
+                      )}
                     </td>
                   </tr>
                 ))}
                 {(!overview?.recentClocks || overview.recentClocks.length === 0) && (
-                  <tr><td colSpan={5} style={{ textAlign: 'center', color: '#6b7280', padding: 28 }}>No attendance records yet today. Click &ldquo;Punch In&rdquo; to record your first check-in.</td></tr>
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 28 }}>No attendance records yet today. Click &ldquo;Punch In&rdquo; to record your first check-in.</td></tr>
                 )}
               </tbody>
             </table>
