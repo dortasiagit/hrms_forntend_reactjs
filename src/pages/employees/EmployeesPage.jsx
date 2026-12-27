@@ -471,13 +471,21 @@ export default function EmployeesPage() {
               ))}
             </div>
           )}
-          <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
-            <Button variant="secondary" onClick={() => setSiteModalEmp(null)}>Cancel</Button>
-            {availableSites.length > 0 && (
-              <Button type="submit" loading={savingSites}>
-                Save Site{selectedSiteIds.length > 1 ? 's' : ''} ({selectedSiteIds.length})
-              </Button>
-            )}
+          <div className="xp-row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <span className="xp-muted" style={{ fontSize: 12 }}>
+              Need another site?{' '}
+              <Link to="/dashboard/settings/company/locations" className="xp-auth-link" onClick={() => setSiteModalEmp(null)}>
+                Add in Settings → Locations
+              </Link>
+            </span>
+            <div className="xp-row" style={{ gap: 8 }}>
+              <Button variant="secondary" onClick={() => setSiteModalEmp(null)}>Cancel</Button>
+              {availableSites.length > 0 && (
+                <Button type="submit" loading={savingSites}>
+                  Save Site{selectedSiteIds.length > 1 ? 's' : ''} ({selectedSiteIds.length})
+                </Button>
+              )}
+            </div>
           </div>
         </form>
       </Modal>
