@@ -82,10 +82,15 @@ export default function DashboardLayout() {
   const isExpanded = pinned || hovered || sidebarOpen;
 
   useEffect(() => {
-    api.get('/api/v1/hrms/notifications').then((r) => {
-      if (r.data?.unreadCount != null) setUnread(r.data.unreadCount);
-    }).catch(() => {});
-  }, []);
+    const fetchUnread = () => {
+      api.get('/api/v1/hrms/notifications').then((r) => {
+        if (r.data?.unreadCount != null) setUnread(r.data.unreadCount);
+      }).catch(() => {});
+    };
+    fetchUnread();
+    window.addEventListener('xp:notifications-changed', fetchUnread);
+    return () => window.removeEventListener('xp:notifications-changed', fetchUnread);
+  }, [location.pathname]);
 
   useEffect(() => {
     const onDocClick = (e) => {
