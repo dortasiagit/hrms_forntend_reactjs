@@ -205,6 +205,12 @@ export function Drawer({ open, onClose, title, subtitle, children, width = 520 }
 }
 
 export function Avatar({ name = '?', src, size = 36, color }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
   const initials = String(name || '?')
     .trim()
     .split(/\s+/)
@@ -212,12 +218,13 @@ export function Avatar({ name = '?', src, size = 36, color }) {
     .map((s) => s[0]?.toUpperCase() || '')
     .join('');
 
-  if (src) {
+  if (src && !imgFailed) {
     return (
       <img
         src={src}
         alt={name}
         className="xp-avatar"
+        onError={() => setImgFailed(true)}
         style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }}
       />
     );

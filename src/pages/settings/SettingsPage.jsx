@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, Navigate } from 'react-router-dom';
 import { startRegistration } from '@simplewebauthn/browser';
-import { User, Building2, MapPin, ShieldCheck, Bell, KeyRound, Fingerprint, Laptop, Plus, Trash2, Edit3 } from 'lucide-react';
+import { User, Building2, MapPin, ShieldCheck, Bell, KeyRound, Fingerprint, Laptop, Plus, Trash2, Edit3, Upload, Mail, Lock, CheckCircle2 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Card, Input, Badge, Modal } from '../../components/ui/UIKit.jsx';
+import { Button, Card, Input, Select, Badge, Modal, Avatar } from '../../components/ui/UIKit.jsx';
 import { formatPasskeyError } from '../../utils/passkeyErrors.js';
 import {
   sanitizeCoordinateInput,
@@ -18,36 +18,509 @@ import {
 } from '../../utils/coordinates.js';
 
 function PersonalSettings() {
-  const { showToast, hydrate } = useAuth();
-  const [form, setForm] = useState({ firstName: '', lastName: '', designation: '', nationality: '', mobile: '', dateOfBirth: '', gender: '' });
+  const { showToast, hydrate, user } = useAuth();
+  const [form, setForm] = useState({
+    firstName: '',
+    lastName: '',
+    designation: '',
+    nationality: '',
+    mobile: '',
+    dateOfBirth: '',
+    gender: '',
+    avatarUrl: '',
+    isPublicProfile: true,
+    email: '',
+    role: '',
+    isAdmin: false,
+    updatedAt: null,
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [errors, setErrors] = useState({});
 
-  useEffect(() => {
-    api.get('/api/v1/hrms/settings/profile').then((r) => {
-      if (r.data?.profile) setForm((prev) => ({ ...prev, ...r.data.profile }));
-    });
-  }, []);
+  // Backup email flow state
+  const [emailInfo, setEmailInfo] = useState({ primaryEmail: '', backupEmail: null, backupEmailVerified: false, backupEmailPending: null });
+  const [newBackupEmail, setNewBackupEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+
+  // Change password flow state
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [pwdBusy, setPwdBusy] = useState(false);
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [pRes, eRes] = await Promise.all([
+        api.get('/api/v1/hrms/settings/profile'),
+        api.get('/api/v1/auth/resource/security/email').catch(() => null),
+      ]);
+      if (pRes.data?.profile) {
+        const p = pRes.data.profile;
+        setForm({
+          firstName: p.firstName || '',
+          lastName: p.lastName || '',
+          designation: p.designation || '',
+          nationality: p.nationality || '',
+          mobile: p.mobile || '',
+          dateOfBirth: p.dateOfBirth ? String(p.dateOfBirth).slice(0, 10) : '',
+          gender: p.gender || '',
+          avatarUrl: p.avatarUrl || '',
+          isPublicProfile: p.isPublicProfile !== undefined ? Boolean(p.isPublicProfile) : true,
+          email: p.email || user?.email || '',
+          role: p.role || '',
+          isAdmin: Boolean(p.isAdmin),
+          updatedAt: p.updatedAt || null,
+        });
+      }
+      if (eRes?.data?.success) {
+        setEmailInfo({
+          primaryEmail: eRes.data.primaryEmail || '',
+          backupEmail: eRes.data.backupEmail || null,
+          backupEmailVerified: Boolean(eRes.data.backupEmailVerified),
+          backupEmailPending: eRes.data.backupEmailPending || null,
+        });
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to load profile.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadAll(); }, []);
+
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      return showToast('Please select a valid image file (PNG, JPG, WebP).', 'error');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return showToast('Profile photo must be 5 MB or smaller.', 'error');
+    }
+    setUploadingAvatar(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('scope', 'profile-avatar');
+      const up = await api.post('/api/v1/hrms/files/upload', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (!up.data?.success || !up.data?.url) {
+        return showToast(up.data?.message || 'Photo upload failed.', 'error');
+      }
+      const saveRes = await api.put('/api/v1/hrms/settings/profile', { avatarUrl: up.data.url });
+      if (saveRes.data?.success) {
+        setForm((prev) => ({ ...prev, avatarUrl: up.data.url, updatedAt: saveRes.data.profile?.updatedAt || prev.updatedAt }));
+        await hydrate();
+        showToast('Profile photo updated.', 'success');
+      } else {
+        showToast(saveRes.data?.message || 'Could not save photo URL.', 'error');
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Photo upload failed.', 'error');
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setUploadingAvatar(true);
+    try {
+      const res = await api.put('/api/v1/hrms/settings/profile', { removeAvatar: true });
+      if (res.data?.success) {
+        setForm((prev) => ({ ...prev, avatarUrl: '', updatedAt: res.data.profile?.updatedAt || prev.updatedAt }));
+        await hydrate();
+        showToast('Profile photo removed.', 'success');
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to remove photo.', 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const save = async (e) => {
     e.preventDefault();
-    await api.put('/api/v1/hrms/settings/profile', form);
-    await hydrate();
-    showToast('Profile saved.', 'success');
+    const nextErr = {};
+    if (!form.firstName.trim()) nextErr.firstName = 'First name is required.';
+    if (form.mobile && !/^[+\d()\-\s]{6,20}$/.test(form.mobile.trim())) {
+      nextErr.mobile = 'Enter a valid mobile number (digits, +, -, spaces).';
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (form.dateOfBirth && form.dateOfBirth > todayIso) {
+      nextErr.dateOfBirth = 'Date of birth cannot be in the future.';
+    }
+    setErrors(nextErr);
+    if (Object.keys(nextErr).length > 0) {
+      return showToast(Object.values(nextErr)[0], 'error');
+    }
+
+    setSaving(true);
+    try {
+      const res = await api.put('/api/v1/hrms/settings/profile', {
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        designation: form.designation.trim(),
+        nationality: form.nationality.trim(),
+        mobile: form.mobile.trim(),
+        dateOfBirth: form.dateOfBirth,
+        gender: form.gender,
+        isPublicProfile: Boolean(form.isPublicProfile),
+      });
+      if (!res.data?.success) {
+        return showToast(res.data?.message || 'Failed to save profile.', 'error');
+      }
+      if (res.data.profile) {
+        setForm((prev) => ({
+          ...prev,
+          ...res.data.profile,
+          dateOfBirth: res.data.profile.dateOfBirth ? String(res.data.profile.dateOfBirth).slice(0, 10) : '',
+        }));
+      }
+      await hydrate();
+      showToast('Profile saved.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to save profile.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const sendBackupOtp = async (e) => {
+    e.preventDefault();
+    const target = newBackupEmail.trim().toLowerCase();
+    if (!target || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+      return showToast('Enter a valid backup email address.', 'error');
+    }
+    setEmailBusy(true);
+    try {
+      const r = await api.post('/api/v1/auth/resource/security/email/send', { email: target });
+      if (!r.data?.success) return showToast(r.data?.message || 'Failed to send verification code.', 'error');
+      setEmailInfo((prev) => ({ ...prev, backupEmailPending: target }));
+      setNewBackupEmail('');
+      setOtpCode('');
+      showToast(r.data.message || `Verification code sent to ${target}.`, 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to send verification code.', 'error');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const resendBackupOtp = async () => {
+    setEmailBusy(true);
+    try {
+      const r = await api.post('/api/v1/auth/resource/security/email/resend');
+      if (!r.data?.success) return showToast(r.data?.message || 'Failed to resend code.', 'error');
+      showToast(r.data.message || 'Verification code resent.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to resend code.', 'error');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const verifyBackupOtp = async (e) => {
+    e.preventDefault();
+    if (!otpCode.trim()) return showToast('Enter the 6-digit verification code.', 'error');
+    setEmailBusy(true);
+    try {
+      const r = await api.post('/api/v1/auth/resource/security/email/verify', { code: otpCode.trim() });
+      if (!r.data?.success) return showToast(r.data?.message || 'Invalid verification code.', 'error');
+      setEmailInfo((prev) => ({
+        ...prev,
+        backupEmail: r.data.backupEmail,
+        backupEmailVerified: true,
+        backupEmailPending: null,
+      }));
+      setOtpCode('');
+      await hydrate();
+      showToast('Backup email verified.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Verification failed.', 'error');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const removeBackupEmail = async () => {
+    setEmailBusy(true);
+    try {
+      await api.delete('/api/v1/auth/resource/security/email');
+      setEmailInfo((prev) => ({ ...prev, backupEmail: null, backupEmailVerified: false, backupEmailPending: null }));
+      setOtpCode('');
+      await hydrate();
+      showToast('Backup email removed.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to remove backup email.', 'error');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const changePassword = async (e) => {
+    e.preventDefault();
+    if (!pwdForm.currentPassword || !pwdForm.newPassword) {
+      return showToast('Enter your current and new password.', 'error');
+    }
+    if (pwdForm.newPassword.length < 8) {
+      return showToast('New password must be at least 8 characters.', 'error');
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      return showToast('New passwords do not match.', 'error');
+    }
+    setPwdBusy(true);
+    try {
+      const r = await api.post('/api/v1/auth/resource/security/password/change', {
+        currentPassword: pwdForm.currentPassword,
+        newPassword: pwdForm.newPassword,
+      });
+      if (!r.data?.success) return showToast(r.data?.message || 'Failed to update password.', 'error');
+      setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      showToast('Password updated successfully.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to update password.', 'error');
+    } finally {
+      setPwdBusy(false);
+    }
+  };
+
+  const displayName = `${form.firstName} ${form.lastName}`.trim() || form.email || 'Account User';
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  if (loading) {
+    return (
+      <Card>
+        <div style={{ padding: 36, textAlign: 'center' }}><div className="xp-spinner" style={{ margin: '0 auto' }} /></div>
+      </Card>
+    );
+  }
+
   return (
-    <Card title="Personal Information" subtitle="Update your name, contact details, and job title.">
-      <form onSubmit={save} className="xp-stack">
-        <div className="xp-grid-2">
-          <Input label="First Name" value={form.firstName || ''} onChange={(e) => setForm({ ...form, firstName: e.target.value })} />
-          <Input label="Last Name" value={form.lastName || ''} onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
-          <Input label="Designation" value={form.designation || ''} onChange={(e) => setForm({ ...form, designation: e.target.value })} />
-          <Input label="Mobile" value={form.mobile || ''} onChange={(e) => setForm({ ...form, mobile: e.target.value })} />
-          <Input label="Nationality" value={form.nationality || ''} onChange={(e) => setForm({ ...form, nationality: e.target.value })} />
-          <Input label="Date of Birth" type="date" value={form.dateOfBirth || ''} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+    <div className="xp-stack">
+      {/* Identity & Avatar Header */}
+      <Card>
+        <div className="xp-row-between" style={{ flexWrap: 'wrap', gap: 16 }}>
+          <div className="xp-row" style={{ gap: 16 }}>
+            <Avatar name={displayName} src={form.avatarUrl} size={64} />
+            <div>
+              <div className="xp-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 18 }}>{displayName}</strong>
+                {form.role && <Badge tone="primary">{form.role}</Badge>}
+              </div>
+              <div className="xp-muted" style={{ fontSize: 13.5, marginTop: 2 }}>{form.email || emailInfo.primaryEmail}</div>
+              {form.updatedAt && (
+                <div className="xp-muted" style={{ fontSize: 12, marginTop: 4 }}>
+                  Last updated: {new Date(form.updatedAt).toLocaleString()}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="xp-row" style={{ gap: 8 }}>
+            <label style={{ cursor: uploadingAvatar ? 'wait' : 'pointer' }}>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={handleAvatarUpload}
+                disabled={uploadingAvatar}
+                style={{ display: 'none' }}
+              />
+              <span className="xp-btn xp-btn--secondary xp-btn--sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Upload size={14} /> {uploadingAvatar ? 'Uploading...' : form.avatarUrl ? 'Change Photo' : 'Upload Photo'}
+              </span>
+            </label>
+            {form.avatarUrl && (
+              <Button variant="ghost" size="sm" onClick={handleRemoveAvatar} disabled={uploadingAvatar}>
+                <Trash2 size={14} /> Remove
+              </Button>
+            )}
+          </div>
         </div>
-        <div><Button type="submit">Save Profile</Button></div>
-      </form>
-    </Card>
+      </Card>
+
+      {/* Personal Information Form */}
+      <Card title="Personal Information" subtitle="Update your name, contact details, job title, and directory visibility.">
+        <form onSubmit={save} className="xp-stack">
+          <div className="xp-grid-2">
+            <Input
+              label="First Name"
+              required
+              value={form.firstName}
+              error={errors.firstName}
+              onChange={(e) => {
+                setForm({ ...form, firstName: e.target.value });
+                if (errors.firstName) setErrors({ ...errors, firstName: '' });
+              }}
+            />
+            <Input label="Last Name" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
+            <Input label="Primary Work Email" value={form.email} disabled hint="Managed by account login credentials." />
+            <Input label="Designation" placeholder="e.g. Founder, HR Manager" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} />
+            <Input
+              label="Mobile"
+              placeholder="e.g. +65 9123 4567"
+              value={form.mobile}
+              error={errors.mobile}
+              onChange={(e) => {
+                setForm({ ...form, mobile: e.target.value });
+                if (errors.mobile) setErrors({ ...errors, mobile: '' });
+              }}
+            />
+            <Input label="Nationality" placeholder="e.g. Singapore" value={form.nationality} onChange={(e) => setForm({ ...form, nationality: e.target.value })} />
+            <Input
+              label="Date of Birth"
+              type="date"
+              max={todayIso}
+              value={form.dateOfBirth}
+              error={errors.dateOfBirth}
+              onChange={(e) => {
+                setForm({ ...form, dateOfBirth: e.target.value });
+                if (errors.dateOfBirth) setErrors({ ...errors, dateOfBirth: '' });
+              }}
+            />
+            <Select
+              label="Gender"
+              value={form.gender}
+              onChange={(e) => setForm({ ...form, gender: e.target.value })}
+              options={[
+                { value: '', label: 'Prefer not to specify' },
+                { value: 'Male', label: 'Male' },
+                { value: 'Female', label: 'Female' },
+                { value: 'Non-binary', label: 'Non-binary' },
+                { value: 'Prefer not to say', label: 'Prefer not to say' },
+              ]}
+            />
+          </div>
+
+          <div className="xp-row-between" style={{ padding: '10px 14px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e5e7eb' }}>
+            <div>
+              <strong style={{ fontSize: 13.5, display: 'block' }}>Visible in Company Directory</strong>
+              <span className="xp-muted" style={{ fontSize: 12 }}>
+                {form.isAdmin
+                  ? 'Allow colleagues in your organization to see your profile card and designation.'
+                  : 'Managed by your company Administrator.'}
+              </span>
+            </div>
+            <label className="xp-switch">
+              <input
+                type="checkbox"
+                checked={Boolean(form.isPublicProfile)}
+                disabled={!form.isAdmin}
+                onChange={(e) => setForm({ ...form, isPublicProfile: e.target.checked })}
+              />
+              <span />
+            </label>
+          </div>
+
+          <div>
+            <Button type="submit" loading={saving}>Save Profile</Button>
+          </div>
+        </form>
+      </Card>
+
+      {/* Backup / Recovery Email Flow */}
+      <Card
+        title="Backup & Recovery Email"
+        subtitle="Add a verified secondary email for account recovery and critical alerts."
+      >
+        <div className="xp-stack" style={{ gap: 12 }}>
+          {emailInfo.backupEmail && (
+            <div className="xp-row-between" style={{ padding: 12, borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0', flexWrap: 'wrap', gap: 10 }}>
+              <div className="xp-row" style={{ gap: 8 }}>
+                <CheckCircle2 size={16} color="#059669" />
+                <strong style={{ fontSize: 13.5 }}>{emailInfo.backupEmail}</strong>
+                {emailInfo.backupEmailVerified && <Badge tone="success">Verified</Badge>}
+              </div>
+              <Button variant="ghost" size="sm" onClick={removeBackupEmail} disabled={emailBusy}>
+                <Trash2 size={14} /> Remove
+              </Button>
+            </div>
+          )}
+
+          {emailInfo.backupEmailPending ? (
+            <form onSubmit={verifyBackupOtp} className="xp-stack" style={{ gap: 10, padding: 14, borderRadius: 12, background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+              <div style={{ fontSize: 13.5 }}>
+                Verification pending for <strong>{emailInfo.backupEmailPending}</strong>. Enter the 6-digit code sent to that inbox.
+              </div>
+              <div className="xp-row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
+                <div style={{ width: 200 }}>
+                  <Input
+                    label="6-Digit OTP Code"
+                    placeholder="123456"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  />
+                </div>
+                <Button type="submit" size="sm" loading={emailBusy}>Verify</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={resendBackupOtp} disabled={emailBusy}>Resend</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={removeBackupEmail} disabled={emailBusy}>Cancel</Button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={sendBackupOtp} className="xp-row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+              <div style={{ flex: '1 1 260px' }}>
+                <Input
+                  label={emailInfo.backupEmail ? 'Replace Backup Email' : 'Backup Email Address'}
+                  type="email"
+                  icon={Mail}
+                  placeholder="recovery@example.com"
+                  value={newBackupEmail}
+                  onChange={(e) => setNewBackupEmail(e.target.value)}
+                />
+              </div>
+              <Button type="submit" variant="secondary" loading={emailBusy}>Send Verification Code</Button>
+            </form>
+          )}
+        </div>
+      </Card>
+
+      {/* Change Password Flow */}
+      <Card
+        title="Change Password"
+        subtitle="Update your sign-in password. Must be at least 8 characters."
+      >
+        <form onSubmit={changePassword} className="xp-stack">
+          <div className="xp-grid-3">
+            <Input
+              label="Current Password"
+              type="password"
+              icon={Lock}
+              required
+              autoComplete="current-password"
+              value={pwdForm.currentPassword}
+              onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+            />
+            <Input
+              label="New Password"
+              type="password"
+              icon={Lock}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={pwdForm.newPassword}
+              onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+            />
+            <Input
+              label="Confirm New Password"
+              type="password"
+              icon={Lock}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={pwdForm.confirmPassword}
+              onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
+            />
+          </div>
+          <div>
+            <Button type="submit" variant="secondary" loading={pwdBusy}>Update Password</Button>
+          </div>
+        </form>
+      </Card>
+    </div>
   );
 }
 
