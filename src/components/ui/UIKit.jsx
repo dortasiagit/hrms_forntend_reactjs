@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Eye, EyeOff, X } from 'lucide-react';
 
 const AVATAR_GRADIENTS = [
@@ -142,7 +143,7 @@ export function Modal({ open, onClose, title, subtitle, children, width = 520 })
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="xp-modal-backdrop" onClick={onClose}>
       <div
         className="xp-modal"
@@ -162,7 +163,8 @@ export function Modal({ open, onClose, title, subtitle, children, width = 520 })
         </div>
         <div className="xp-modal-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -177,7 +179,7 @@ export function Drawer({ open, onClose, title, subtitle, children, width = 520 }
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="xp-modal-backdrop xp-modal-backdrop--drawer" onClick={onClose}>
       <div
         className="xp-drawer"
@@ -196,7 +198,8 @@ export function Drawer({ open, onClose, title, subtitle, children, width = 520 }
         </div>
         <div className="xp-drawer-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

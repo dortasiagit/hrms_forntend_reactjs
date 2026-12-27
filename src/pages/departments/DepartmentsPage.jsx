@@ -11,8 +11,10 @@ export default function DepartmentsPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', code: '', departmentType: 'MAIN', description: '' });
+  const [form, setForm] = useState({ name: '', code: '', departmentType: 'MAIN', parentDepartmentId: '', description: '' });
   const [saving, setSaving] = useState(false);
+
+  const mainDepartments = departments.filter((d) => (d.departmentType || 'MAIN') === 'MAIN');
 
   const load = async () => {
     setLoading(true);
@@ -31,14 +33,23 @@ export default function DepartmentsPage() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (form.departmentType === 'BRANCH' && !form.parentDepartmentId) {
+      return showToast('Please select a parent MAIN department for a branch.', 'error');
+    }
     setSaving(true);
     try {
-      const res = await api.post('/api/v1/hrms/departments', form);
+      const payload = {
+        ...form,
+        parentDepartmentId: form.departmentType === 'BRANCH' ? form.parentDepartmentId : null,
+      };
+      const res = await api.post('/api/v1/hrms/departments', payload);
       if (!res.data?.success) return showToast(res.data?.message || 'Failed to create department.', 'error');
       showToast('Department created.', 'success');
       setAddOpen(false);
-      setForm({ name: '', code: '', departmentType: 'MAIN', description: '' });
+      setForm({ name: '', code: '', departmentType: 'MAIN', parentDepartmentId: '', description: '' });
       load();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to create department.', 'error');
     } finally {
       setSaving(false);
     }
@@ -46,9 +57,14 @@ export default function DepartmentsPage() {
 
   const handleDelete = async (dept) => {
     if (!window.confirm(`Delete department "${dept.name}"?`)) return;
-    await api.delete(`/api/v1/hrms/departments/${dept.id}`);
-    showToast('Department deleted.', 'success');
-    load();
+    try {
+      const res = await api.delete(`/api/v1/hrms/departments/${dept.id}`);
+      if (!res.data?.success) return showToast(res.data?.message || 'Delete failed.', 'error');
+      showToast('Department deleted.', 'success');
+      load();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to delete department.', 'error');
+    }
   };
 
   return (
@@ -109,8 +125,27 @@ export default function DepartmentsPage() {
           <Input id="dname" label="Department Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <div className="xp-grid-2">
             <Input id="dcode" label="Code" placeholder="ENG" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
-            <Select id="dtype" label="Type" value={form.departmentType} onChange={(e) => setForm({ ...form, departmentType: e.target.value })} options={['MAIN', 'BRANCH']} />
+            <Select
+              id="dtype"
+              label="Type"
+              value={form.departmentType}
+              onChange={(e) => setForm({ ...form, departmentType: e.target.value, parentDepartmentId: '' })}
+              options={['MAIN', 'BRANCH']}
+            />
           </div>
+          {form.departmentType === 'BRANCH' && (
+            <Select
+              id="dparent"
+              label="Parent Department"
+              value={form.parentDepartmentId}
+              onChange={(e) => setForm({ ...form, parentDepartmentId: e.target.value })}
+              options={[
+                { value: '', label: 'Select a MAIN department…' },
+                ...mainDepartments.map((d) => ({ value: d.id, label: d.name })),
+              ]}
+              required
+            />
+          )}
           <div className="xp-field">
             <label className="xp-label">Description</label>
             <textarea className="xp-textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
