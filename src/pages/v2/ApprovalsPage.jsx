@@ -13,12 +13,13 @@ import {
   RefreshCw,
   Copy,
   Search,
+  MapPin,
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Card, Badge, Modal, Input } from '../../components/ui/UIKit.jsx';
 
-const VALID_TABS = ['leave', 'claims', 'timesheets', 'profile', 'resets', 'corrections', 'audit'];
+const VALID_TABS = ['leave', 'claims', 'timesheets', 'profile', 'resets', 'corrections', 'temp-access', 'audit'];
 
 export default function ApprovalsPage() {
   const { showToast } = useAuth();
@@ -35,6 +36,7 @@ export default function ApprovalsPage() {
   const [profileReqs, setProfileReqs] = useState([]);
   const [resetReqs, setResetReqs] = useState([]);
   const [corrections, setCorrections] = useState([]);
+  const [tempAccess, setTempAccess] = useState([]);
   const [audits, setAudits] = useState([]);
 
   // Decision Note Modal (for Reject / Return / Authorize with audit note)
@@ -58,13 +60,14 @@ export default function ApprovalsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [lRes, clRes, tsRes, pRes, rRes, cRes, aRes] = await Promise.all([
+      const [lRes, clRes, tsRes, pRes, rRes, cRes, taRes, aRes] = await Promise.all([
         api.get('/api/v1/hrms/leave/requests').catch(() => ({ data: { requests: [] } })),
         api.get('/api/v1/hrms/claims').catch(() => ({ data: { claims: [] } })),
         api.get('/api/v1/hrms/timesheets').catch(() => ({ data: { timesheets: [] } })),
         api.get('/api/v1/hrms/profile-requests').catch(() => ({ data: { requests: [] } })),
         api.get('/api/v1/hrms/lifecycle/reset-requests').catch(() => ({ data: { requests: [] } })),
         api.get('/api/v1/hrms/v2/attendance/corrections').catch(() => ({ data: { corrections: [] } })),
+        api.get('/api/v1/hrms/v2/attendance/temp-access').catch(() => ({ data: { requests: [] } })),
         api.get('/api/v1/hrms/lifecycle/audit-events').catch(() => ({ data: { events: [] } })),
       ]);
       setLeaveReqs(lRes.data?.requests || []);
@@ -73,6 +76,7 @@ export default function ApprovalsPage() {
       setProfileReqs(pRes.data?.requests || []);
       setResetReqs(rRes.data?.requests || []);
       setCorrections(cRes.data?.corrections || []);
+      setTempAccess(taRes.data?.requests || []);
       setAudits(aRes.data?.events || []);
     } finally {
       setLoading(false);
@@ -88,10 +92,11 @@ export default function ApprovalsPage() {
     profile: profileReqs.filter((r) => r.status === 'pending').length,
     resets: resetReqs.filter((r) => r.status === 'pending').length,
     corrections: corrections.filter((c) => c.status === 'pending').length,
-  }), [leaveReqs, claims, timesheets, profileReqs, resetReqs, corrections]);
+    tempAccess: tempAccess.filter((t) => t.status === 'pending').length,
+  }), [leaveReqs, claims, timesheets, profileReqs, resetReqs, corrections, tempAccess]);
 
   const totalPending =
-    counts.leave + counts.claims + counts.timesheets + counts.profile + counts.resets + counts.corrections;
+    counts.leave + counts.claims + counts.timesheets + counts.profile + counts.resets + counts.corrections + counts.tempAccess;
 
   const filterByStatus = (list, pendingFn) => {
     if (statusFilter === 'pending') return list.filter(pendingFn);
@@ -213,6 +218,9 @@ export default function ApprovalsPage() {
         </button>
         <button type="button" className={`xp-tab ${tab === 'corrections' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('corrections')}>
           <Clock size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Attendance ({counts.corrections})
+        </button>
+        <button type="button" className={`xp-tab ${tab === 'temp-access' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('temp-access')}>
+          <MapPin size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Temp Access ({counts.tempAccess})
         </button>
         <button type="button" className={`xp-tab ${tab === 'audit' ? 'xp-tab--active' : ''}`} onClick={() => switchTab('audit')}>
           <History size={14} style={{ marginRight: 6, verticalAlign: -2 }} /> Audit Log ({audits.length})
@@ -539,6 +547,59 @@ export default function ApprovalsPage() {
                 ))}
                 {filterByStatus(corrections, (c) => c.status === 'pending').length === 0 && (
                   <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching correction requests.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* 6b. TEMPORARY SITE ACCESS */}
+      {tab === 'temp-access' && (
+        <Card title="Temporary Site Access Requests" subtitle="Allow employees to check in at a site outside their permanent assignment for a single date.">
+          <div className="xp-table-wrap" style={{ border: 'none' }}>
+            <table className="xp-table">
+              <thead><tr><th>Employee</th><th>Site</th><th>Date</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {filterByStatus(tempAccess, (t) => t.status === 'pending').map((t) => (
+                  <tr key={t.id}>
+                    <td><strong>{t.employeeName}</strong><div className="xp-muted" style={{ fontSize: 12 }}>{t.employeeId}</div></td>
+                    <td>{t.siteName}</td>
+                    <td>{t.workDate}</td>
+                    <td>
+                      {t.reason}
+                      {t.reviewNote && <div className="xp-muted" style={{ fontSize: 12 }}>Note: {t.reviewNote}</div>}
+                    </td>
+                    <td><Badge tone={t.status === 'approved' ? 'success' : t.status === 'rejected' ? 'danger' : 'warning'}>{t.status}</Badge></td>
+                    <td>
+                      {t.status === 'pending' && (
+                        <div className="xp-row" style={{ gap: 6 }}>
+                          <Button size="sm" onClick={() => runDecision(() => api.post(`/api/v1/hrms/v2/attendance/temp-access/${t.id}/decide`, { decision: 'approved' }), 'Temporary site access approved.')}>
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() =>
+                              openNoteModal({
+                                title: 'Reject Temporary Site Access',
+                                subtitle: `${t.employeeName} · ${t.siteName} · ${t.workDate}`,
+                                confirmLabel: 'Reject Request',
+                                variant: 'danger',
+                                onConfirm: (note) =>
+                                  runDecision(() => api.post(`/api/v1/hrms/v2/attendance/temp-access/${t.id}/decide`, { decision: 'rejected', note }), 'Temporary site access rejected.'),
+                              })
+                            }
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {filterByStatus(tempAccess, (t) => t.status === 'pending').length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>No matching temporary site access requests.</td></tr>
                 )}
               </tbody>
             </table>

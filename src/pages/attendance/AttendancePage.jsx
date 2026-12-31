@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, MapPin, LogIn, LogOut, Settings, Users, Navigation, RefreshCw } from 'lucide-react';
+import { Clock, MapPin, LogIn, LogOut, Settings, Users, Navigation, RefreshCw, AlertTriangle } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Card, Badge, Modal, Drawer, Input, Select } from '../../components/ui/UIKit.jsx';
@@ -26,7 +26,25 @@ export default function AttendancePage() {
 
   const [assignSite, setAssignSite] = useState(null);
   const [selectedEmpIds, setSelectedEmpIds] = useState([]);
+  const [memberDates, setMemberDates] = useState({}); // { [empId]: { effectiveFrom, effectiveTo } }
   const [savingAssign, setSavingAssign] = useState(false);
+
+  // Daily Multi-Site Visit Summary & Gaps
+  const [summaryDate, setSummaryDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dailySummaries, setDailySummaries] = useState([]);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+
+  const loadDailySummary = async (targetDate = summaryDate) => {
+    setLoadingSummary(true);
+    try {
+      const r = await api.get(`/api/v1/hrms/v2/attendance/daily-summary?date=${targetDate}`);
+      if (r.data?.success) setDailySummaries(r.data.summaries || []);
+    } catch {
+      setDailySummaries([]);
+    } finally {
+      setLoadingSummary(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -40,9 +58,11 @@ export default function AttendancePage() {
     } finally {
       setLoading(false);
     }
+    loadDailySummary(summaryDate);
   };
 
   useEffect(() => { load(); }, []);
+  useEffect(() => { loadDailySummary(summaryDate); }, [summaryDate]);
 
   const openManageSites = async () => {
     setManageOpen(true);
@@ -103,10 +123,16 @@ export default function AttendancePage() {
     try {
       const res = await api.get('/api/v1/hrms/attendance/sites/config');
       setConfigEmployees(res.data?.employees || []);
-      const assigned = (res.data?.siteMembers || [])
-        .filter((m) => String(m.site_id) === String(site.id))
-        .map((m) => m.employee_id);
-      setSelectedEmpIds(assigned);
+      const siteRows = (res.data?.siteMembers || []).filter((m) => String(m.site_id) === String(site.id));
+      setSelectedEmpIds(siteRows.map((m) => m.employee_id));
+      const dMap = {};
+      for (const m of siteRows) {
+        dMap[m.employee_id] = {
+          effectiveFrom: m.effective_from ? String(m.effective_from).slice(0, 10) : '',
+          effectiveTo: m.effective_to ? String(m.effective_to).slice(0, 10) : '',
+        };
+      }
+      setMemberDates(dMap);
     } catch {
       showToast('Failed to load employee list.', 'error');
     }
@@ -122,8 +148,13 @@ export default function AttendancePage() {
     if (!assignSite) return;
     setSavingAssign(true);
     try {
+      const members = selectedEmpIds.map((employeeId) => ({
+        employeeId,
+        effectiveFrom: memberDates[employeeId]?.effectiveFrom || null,
+        effectiveTo: memberDates[employeeId]?.effectiveTo || null,
+      }));
       const res = await api.put(`/api/v1/hrms/attendance/sites/${assignSite.id}/members`, {
-        employeeIds: selectedEmpIds,
+        members,
       });
       if (!res.data?.success) return showToast(res.data?.message || 'Assignment failed.', 'error');
       showToast(`Updated ${selectedEmpIds.length} employee(s) for ${assignSite.name}.`, 'success');
@@ -241,7 +272,15 @@ export default function AttendancePage() {
           <div className="xp-kpi-icon"><Clock size={20} /></div>
         </div>
         <div className="xp-kpi">
-          <div><div className="xp-kpi-label">Currently Active</div><div className="xp-kpi-val">{overview?.totalActive ?? 0}</div></div>
+          <div>
+            <div className="xp-kpi-label">Currently Active</div>
+            <div className="xp-kpi-val">{overview?.totalActive ?? 0}</div>
+            {(overview?.totalStale || 0) > 0 && (
+              <div className="xp-kpi-sub" style={{ color: '#b45309' }}>
+                {overview.totalStale} stale (&gt;12h open)
+              </div>
+            )}
+          </div>
           <div className="xp-kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}><MapPin size={20} /></div>
         </div>
         <div className="xp-kpi">
@@ -279,6 +318,9 @@ export default function AttendancePage() {
                 </div>
                 <div className="xp-muted" style={{ fontSize: 12 }}>
                   Radius: <strong>{s.radiusM}m</strong> · Shift: {s.startTime}–{s.endTime} · Assigned: <strong>{s.assignedCount}</strong> · Active: <strong>{s.activeCount ?? 0}</strong>
+                  {(s.staleCount || 0) > 0 && (
+                    <span style={{ color: '#b45309', marginLeft: 6 }}>· <strong>{s.staleCount} stale</strong></span>
+                  )}
                 </div>
                 <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap' }}>
                   {isAdmin && (
@@ -332,7 +374,9 @@ export default function AttendancePage() {
                     <td>{c.checkIn ? new Date(c.checkIn).toLocaleTimeString() : '—'}</td>
                     <td>{c.checkOut ? new Date(c.checkOut).toLocaleTimeString() : '—'}</td>
                     <td>
-                      {c.verificationStatus === 'needs_review' ? (
+                      {c.isStale ? (
+                        <Badge tone="danger">Stale (&gt;12h)</Badge>
+                      ) : c.verificationStatus === 'needs_review' ? (
                         <Badge tone="warning">Needs Review</Badge>
                       ) : (
                         <Badge tone={c.checkOut ? 'neutral' : 'success'}>
@@ -347,6 +391,73 @@ export default function AttendancePage() {
                 )}
               </tbody>
             </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Daily Multi-Site Visit Timeline & Inter-Site Gaps */}
+      <Card
+        title="Daily Multi-Site Timeline & Gaps"
+        subtitle="Sums completed non-overlapping site visits per employee (inter-site gaps excluded from site hours)."
+        action={
+          <div style={{ width: 165 }}>
+            <Input type="date" value={summaryDate} onChange={(e) => setSummaryDate(e.target.value)} />
+          </div>
+        }
+      >
+        {loadingSummary ? (
+          <div style={{ padding: 24, textAlign: 'center' }}><div className="xp-spinner" style={{ margin: '0 auto' }} /></div>
+        ) : dailySummaries.length === 0 ? (
+          <div className="xp-muted" style={{ padding: '12px 0' }}>No site visits recorded for {summaryDate}.</div>
+        ) : (
+          <div className="xp-stack" style={{ gap: 14 }}>
+            {dailySummaries.map((sum) => (
+              <div key={sum.employeeId} style={{ padding: 14, borderRadius: 14, background: '#f8fafc', border: '1px solid #e5e7eb' }}>
+                <div className="xp-row-between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                  <div className="xp-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <strong>{sum.employeeName}</strong>
+                    <span className="xp-muted" style={{ fontSize: 12 }}>{sum.employeeId}</span>
+                    {sum.staleCount > 0 && <Badge tone="danger"><AlertTriangle size={11} style={{ marginRight: 4, verticalAlign: -1 }} />{sum.staleCount} Stale</Badge>}
+                    {sum.incompleteCount > 0 && <Badge tone="warning">{sum.incompleteCount} Incomplete</Badge>}
+                    {sum.hasOverlaps && <Badge tone="warning">Overlap Flagged</Badge>}
+                  </div>
+                  <div className="xp-row" style={{ gap: 8 }}>
+                    <Badge tone="neutral">{sum.totalGapMinutes}m gap excluded</Badge>
+                    <Badge tone="success">Total: {sum.totalSiteHours.toFixed(1)}h</Badge>
+                  </div>
+                </div>
+                <div className="xp-row" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  {sum.visits.map((v, idx) => (
+                    <React.Fragment key={v.id || idx}>
+                      {v.precedingGapMinutes > 0 && (
+                        <span style={{ fontSize: 11.5, color: '#64748b', padding: '4px 8px', borderRadius: 999, border: '1px dashed #cbd5e1', background: '#fff' }}>
+                          {v.precedingGapMinutes}m gap
+                        </span>
+                      )}
+                      <div
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: 10,
+                          fontSize: 12.5,
+                          background: v.isStale ? '#fef2f2' : v.isIncomplete ? '#fffbeb' : '#eff6ff',
+                          border: `1px solid ${v.isStale ? '#fecaca' : v.isIncomplete ? '#fde68a' : '#bfdbfe'}`,
+                          color: v.isStale ? '#b91c1c' : v.isIncomplete ? '#92400e' : '#1d4ed8',
+                        }}
+                      >
+                        <strong>{v.siteName}</strong> · {v.clockInAt ? new Date(v.clockInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+                        {' – '}
+                        {v.clockOutAt ? new Date(v.clockOutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Open'}
+                        {' '}
+                        ({v.siteHours != null ? `${v.siteHours.toFixed(1)}h` : v.isStale ? `Stale ${v.openHours}h` : 'Open'})
+                        {v.gpsAccuracyM != null && v.gpsAccuracyM > 50 && (
+                          <span style={{ marginLeft: 6, color: '#b45309' }}>[GPS ±{Math.round(v.gpsAccuracyM)}m]</span>
+                        )}
+                      </div>
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </Card>
@@ -450,26 +561,41 @@ export default function AttendancePage() {
         subtitle="Selected employees will see this site (with its coordinates & mode) in the mobile app."
       >
         <div className="xp-stack">
-          <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {configEmployees.map((emp) => (
-              <label
-                key={emp.id}
-                className="xp-row-between"
-                style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e5e7eb', cursor: 'pointer' }}
-              >
-                <div className="xp-row">
-                  <input
-                    type="checkbox"
-                    checked={selectedEmpIds.includes(emp.id)}
-                    onChange={() => toggleEmployee(emp.id)}
-                  />
-                  <div>
-                    <strong style={{ display: 'block', fontSize: 13.5 }}>{emp.name}</strong>
-                    <span className="xp-muted" style={{ fontSize: 12 }}>{emp.id} · {emp.role || 'Employee'}</span>
-                  </div>
+          <div style={{ maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {configEmployees.map((emp) => {
+              const checked = selectedEmpIds.includes(emp.id);
+              const dates = memberDates[emp.id] || { effectiveFrom: '', effectiveTo: '' };
+              return (
+                <div
+                  key={emp.id}
+                  style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${checked ? '#bfdbfe' : '#e5e7eb'}`, background: checked ? '#f8fbff' : '#fff' }}
+                >
+                  <label className="xp-row" style={{ cursor: 'pointer' }}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleEmployee(emp.id)} />
+                    <div>
+                      <strong style={{ display: 'block', fontSize: 13.5 }}>{emp.name}</strong>
+                      <span className="xp-muted" style={{ fontSize: 12 }}>{emp.id} · {emp.role || 'Employee'}</span>
+                    </div>
+                  </label>
+                  {checked && (
+                    <div className="xp-grid-2" style={{ marginTop: 8, gap: 8 }}>
+                      <Input
+                        type="date"
+                        label="Effective From (Optional)"
+                        value={dates.effectiveFrom}
+                        onChange={(e) => setMemberDates((prev) => ({ ...prev, [emp.id]: { ...dates, effectiveFrom: e.target.value } }))}
+                      />
+                      <Input
+                        type="date"
+                        label="Effective To (Optional)"
+                        value={dates.effectiveTo}
+                        onChange={(e) => setMemberDates((prev) => ({ ...prev, [emp.id]: { ...dates, effectiveTo: e.target.value } }))}
+                      />
+                    </div>
+                  )}
                 </div>
-              </label>
-            ))}
+              );
+            })}
           </div>
           <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
             <Button variant="secondary" onClick={() => setAssignSite(null)}>Cancel</Button>
