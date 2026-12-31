@@ -91,6 +91,7 @@ function normalizeOverview(raw) {
     })),
     employeeLocations: raw.employeeLocations || [],
     recentActivity: raw.recentActivity || [],
+    paydayPulse: raw.paydayPulse || null,
     week: (raw.weeklyAttendance || []).map(({ date, present, total, percentage, latestAvatar }) => ({
       date,
       present,
@@ -433,20 +434,24 @@ export default function HomePage() {
                   <span>Up to 60 marks per site</span>
                 </div>
                 <ul className="staffingList">
-                  {overview.liveSites.slice(0, 3).map((site) => (
-                    <li key={site.id}>
-                      <Link to={`/dashboard/attendance`} className="staffingSite">
-                        <span>{site.name}</span>
-                        <span>{site.workingNow} on site</span>
-                      </Link>
-                      <div className="staffingMarks" aria-hidden="true">
-                        {Array.from({ length: Math.min(60, Math.max(0, site.workingNow)) }, (_, idx) => (
-                          <i key={idx} />
-                        ))}
-                      </div>
-                      <span className="staffingNote">Staffing target unavailable</span>
-                    </li>
-                  ))}
+                  {overview.liveSites.slice(0, 3).map((site) => {
+                    const target = Number(site.assignedCount ?? 0);
+                    const pct = target > 0 ? Math.min(100, Math.round((site.workingNow / target) * 100)) : (site.workingNow > 0 ? 100 : 0);
+                    return (
+                      <li key={site.id}>
+                        <Link to={`/dashboard/attendance`} className="staffingSite">
+                          <span>{site.name}</span>
+                          <span>{site.workingNow} on site</span>
+                        </Link>
+                        <div style={{ height: 10, borderRadius: 999, background: '#f1f5f9', overflow: 'hidden', margin: '6px 0' }} aria-hidden="true">
+                          <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: '#007aff', transition: 'width 0.4s ease' }} />
+                        </div>
+                        <span className="staffingNote">
+                          {target > 0 ? `${site.workingNow} / ${target} assigned (${pct}% staffed)` : 'No employees assigned to this site'}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             ) : (
@@ -460,17 +465,53 @@ export default function HomePage() {
           <div className="cardHead">
             <div>
               <h2 className="cardTitle">Payday Pulse</h2>
-              <p className="cardSub">Your payroll, at a glance</p>
+              <p className="cardSub">
+                {overview?.paydayPulse ? `Payroll readiness · ${overview.paydayPulse.period}` : 'Your payroll, at a glance'}
+              </p>
             </div>
+            <Link to="/dashboard/payroll" className="arrowBtn" aria-label="Open Payroll" title="Open Payroll">
+              <ArrowUpRight size={18} />
+            </Link>
           </div>
           <div className="cardBody">
-            <div className="paydaySummary">
-              <div className="paydayStatus">
-                <span className="paydayPercent" aria-hidden="true">—</span>
-                <span>Payroll readiness unavailable</span>
+            {overview?.paydayPulse ? (() => {
+              const p = overview.paydayPulse;
+              const statusLabel = p.runStatus === 'not_started'
+                ? 'Payroll run not started'
+                : `Run: ${p.runStatus.replaceAll('_', ' ')}`;
+              return (
+                <div className="paydaySummary">
+                  <div className="paydayStatus">
+                    <span className="paydayPercent">{p.readinessPercent}%</span>
+                    <span style={{ textTransform: 'capitalize' }}>{statusLabel}</span>
+                  </div>
+                  <div style={{ height: 10, borderRadius: 999, background: '#f1f5f9', overflow: 'hidden', marginTop: 10 }}>
+                    <div
+                      style={{
+                        width: `${p.readinessPercent}%`,
+                        height: '100%',
+                        borderRadius: 999,
+                        background: p.readinessPercent >= 100 ? '#16a34a' : '#007aff',
+                        transition: 'width 0.4s ease',
+                      }}
+                    />
+                  </div>
+                  <div className="xp-muted" style={{ fontSize: 12, marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                    <span>CPF: <strong>{p.hasCpfRate ? 'Ready' : 'Missing'}</strong></span>
+                    <span>Timesheets: <strong>{p.timesheetsLocked}/{p.timesheetsTotal} locked</strong></span>
+                    <span>Paid: <strong>{p.payrollPaidCount}/{p.payrollItemsCount}</strong></span>
+                  </div>
+                </div>
+              );
+            })() : (
+              <div className="paydaySummary">
+                <div className="paydayStatus">
+                  <span className="paydayPercent" aria-hidden="true">—</span>
+                  <span>{loaded ? 'No payroll data yet' : 'Loading…'}</span>
+                </div>
+                <div className="paydayTrack" aria-hidden="true" />
               </div>
-              <div className="paydayTrack" aria-hidden="true" />
-            </div>
+            )}
           </div>
         </section>
 
