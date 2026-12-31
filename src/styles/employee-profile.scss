@@ -1061,7 +1061,7 @@
   padding: var(--app-sidebar-inset, 14px);
   box-sizing: border-box;
 
-  /* Floating dark glass side rail matching Home sidebar */
+  /* Floating dark glass side rail matching People / Home sidebar */
   .xp-employee-profile-rail {
     background: linear-gradient(180deg, #1a1c26f0, #0e0f16f2 52%, #1a2130ed);
     border: none;
@@ -1073,20 +1073,49 @@
   }
 
   .xp-employee-profile-brand {
-    img { filter: brightness(0) invert(1); }
-    button { opacity: 0.85; &:hover { opacity: 1; } }
+    padding: 24px 16px 18px;
+    a img { filter: none; }
+    button {
+      opacity: 0.85;
+      img { filter: brightness(0) invert(1); }
+      &:hover { opacity: 1; }
+    }
   }
 
   .xp-employee-profile-people {
-    h2 { color: rgba(255, 255, 255, 0.58); font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; }
+    padding: 4px 12px 12px;
 
-    nav a {
+    h2 {
+      color: rgba(255, 255, 255, 0.56);
+      font-size: 12px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 0 0 12px;
+      padding-inline: 4px;
+    }
+
+    nav { display: grid; gap: 8px; }
+
+    nav a,
+    nav a:nth-child(even),
+    nav a:nth-child(odd) {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 16px;
-      color: rgba(255, 255, 255, 0.88);
-      &:hover { background: rgba(255, 255, 255, 0.09); }
-      strong { color: #ffffff; }
-      small { color: rgba(255, 255, 255, 0.6); }
-      > img { filter: brightness(0) invert(1); opacity: 0.65; }
+      padding: 10px 12px;
+      color: rgba(255, 255, 255, 0.92);
+      box-shadow: none;
+
+      &:hover,
+      &:focus-visible {
+        background: rgba(255, 255, 255, 0.16);
+        border-color: rgba(255, 255, 255, 0.18);
+      }
+
+      strong { color: #ffffff; font-weight: 600; font-size: 14px; }
+      small { color: rgba(255, 255, 255, 0.62); font-size: 12px; }
+      > img { filter: brightness(0) invert(1); opacity: 0.68; }
     }
   }
 
@@ -1094,64 +1123,91 @@
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 100px;
+    margin-bottom: 14px;
 
-    img { filter: brightness(0) invert(1); opacity: 0.7; }
+    img { filter: brightness(0) invert(1); opacity: 0.72; }
     input {
       color: #ffffff;
-      &::placeholder { color: rgba(255, 255, 255, 0.55); }
+      &::placeholder { color: rgba(255, 255, 255, 0.56); }
     }
   }
 
   .xp-employee-profile-more {
-    color: rgba(255, 255, 255, 0.85);
-    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.1);
     border-radius: 100px;
     img { filter: brightness(0) invert(1); }
-    &:hover { background: rgba(255, 255, 255, 0.14); }
+    &:hover { background: rgba(255, 255, 255, 0.18); }
   }
 
   .xp-employee-profile-credit {
     color: rgba(255, 255, 255, 0.48);
-    u { color: rgba(255, 255, 255, 0.72); }
+    u { color: rgba(255, 255, 255, 0.76); }
+  }
+
+  /* Flush page alignment matching People / Home */
+  .xp-employee-profile-main {
+    padding: 8px 6px 24px 6px;
+  }
+
+  .xp-employee-profile-content {
+    margin: 0;
+    padding: 0;
+    max-width: none;
   }
 
   /* Clean header matching Home dashboard-header.scss */
   .xp-employee-profile-banner {
     background: transparent;
     border-radius: 0;
-    padding: 8px 6px 18px;
+    padding: 0 2px 18px;
     margin: 0;
 
     h1 { color: #1c1c1e; font-size: 27px; font-weight: 600; letter-spacing: -0.8px; line-height: 33px; }
     p { color: #8e8e93; font-size: 13px; margin-top: 3px; }
   }
 
+  .xp-employee-profile-tools {
+    justify-content: flex-end;
+    min-width: 0;
+    gap: 10px;
+  }
+
   .xp-employee-profile-tools a,
   .xp-employee-profile-tools button {
+    width: 42px;
+    height: 42px;
     background: #ffffff;
-    border: none;
+    border: 1px solid #e5e7eb;
     border-radius: 50%;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
     color: #1c1c1e;
 
-    img { filter: none; }
+    /* Source SVGs are white for dark banner; invert to crisp dark icons on white pills */
+    img { filter: brightness(0) opacity(0.78); }
     &:hover { background: #e9e9ef; }
   }
 
-  /* Flat pure-white 25px cards matching home-page.scss */
+  /* Flat pure-white 25px cards matching home-page.scss & People */
   .xp-employee-profile-card {
     background: #ffffff;
     border: none;
     border-radius: 25px;
     box-shadow: none;
+    padding: 24px;
   }
 
   .xp-employee-profile-identity {
     background: #ffffff;
     border: none;
     border-radius: 25px;
-    padding: 18px 22px;
+    padding: 18px 24px;
     box-shadow: none;
+    margin-bottom: 16px;
+  }
+
+  .xp-employee-profile-columns {
+    gap: 20px;
   }
 
   .xp-employee-profile-tabs {
@@ -1161,11 +1217,15 @@
     padding: 6px;
     gap: 4px;
     box-shadow: none;
+    margin-bottom: 18px;
+    width: fit-content;
+    max-width: 100%;
 
     button {
       border-radius: 100px;
       color: #6b7280;
       font-weight: 500;
+      padding: 9px 16px;
 
       &:hover { background: #f2f2f7; color: #1c1c1e; }
 
@@ -1184,22 +1244,59 @@
     font-weight: 600;
   }
 
+  /* Fix unequal 0.46fr 3rd column that broke "Singapore" onto 2 lines */
+  .xp-employee-profile-detail-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
   .xp-employee-profile-detail {
     background: #f7f7fa;
     border: none;
     border-radius: 16px;
-    padding: 12px 14px;
+    padding: 13px 15px;
+    min-width: 0;
 
-    dt { color: #8e8e93; font-size: 12px; font-weight: 500; }
-    dd { color: #1c1c1e; font-weight: 600; }
+    dt { color: #8e8e93; font-size: 12px; font-weight: 500; margin-bottom: 2px; }
+    dd {
+      color: #1c1c1e;
+      font-weight: 600;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .xp-employee-profile-detail-nav {
+    font-size: 14px;
+    font-weight: 500;
+    color: #1c1c1e;
+    background: #f7f7fa;
+    padding: 6px 12px;
+    border-radius: 100px;
+    gap: 8px;
+
+    button img { filter: brightness(0) opacity(0.8); }
   }
 
   .xp-employee-profile-address {
-    margin-top: 20px;
+    margin-top: 22px;
     padding-top: 18px;
     border-top: 1px solid #f0f0f5;
 
     h3 { color: #1c1c1e; font-size: 15px; font-weight: 600; margin: 0 0 12px; }
-    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; }
+    dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+  }
+}
+
+@media (max-width: 1100px) {
+  .xp-employee-profile .xp-employee-profile-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .xp-employee-profile .xp-employee-profile-detail-grid,
+  .xp-employee-profile .xp-employee-profile-address dl {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

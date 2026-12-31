@@ -420,7 +420,9 @@ export default function EmployeeProfilePage() {
     <div className={`xp-employee-profile${railOpen ? '' : ' xp-employee-profile--collapsed'}`}>
       <aside className="xp-employee-profile-rail" aria-label="Employee navigation">
         <div className="xp-employee-profile-brand">
-          <Link to={DIRECTORY} aria-label="Back to Employees"><Icon node={548} /></Link>
+          <Link to={DIRECTORY} aria-label="Back to Employees">
+            <img src="/xentra-people-logo/xentra-sidebar-logo.svg" alt="Xentra People" style={{ height: 32, width: 'auto', display: 'block' }} />
+          </Link>
           <button type="button" onClick={() => setRailOpen((open) => !open)} aria-expanded={railOpen}
             aria-controls="employee-profile-people" aria-label={railOpen ? 'Hide employee list' : 'Show employee list'}>
             <Icon node={544} />
