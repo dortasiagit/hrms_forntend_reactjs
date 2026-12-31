@@ -271,6 +271,7 @@ export default function EmployeesPage() {
     status: 'Active',
     joinedDate: new Date().toISOString().slice(0, 10),
     createLogin: true,
+    loginRole: 'Employee',
     tempPassword: '',
   });
   const [saving, setSaving] = useState(false);
@@ -640,10 +641,10 @@ export default function EmployeesPage() {
             employeeId: emp.id,
             email: emp.email,
             tempPassword: form.tempPassword || undefined,
-            role: 'Employee',
+            role: form.loginRole || 'Employee',
           });
           loginEnabled = Boolean(prov.data?.success);
-          temporaryPassword = loginEnabled ? prov.data.devTemporaryPassword || '' : '';
+          temporaryPassword = loginEnabled ? (prov.data.devTemporaryPassword || form.tempPassword || '') : '';
           if (!loginEnabled) loginWarning = prov.data?.message || 'Login setup could not be completed.';
         } catch (error) {
           loginWarning = error.response?.data?.message || 'Login setup could not be completed.';
@@ -665,6 +666,7 @@ export default function EmployeesPage() {
         status: 'Active',
         joinedDate: new Date().toISOString().slice(0, 10),
         createLogin: true,
+        loginRole: 'Employee',
         tempPassword: '',
       });
       load();
@@ -1561,6 +1563,45 @@ export default function EmployeesPage() {
                     </div>
                   </div>
                 )}
+                {/* Login Account & Password Section */}
+                <div className="xp-stack" style={{ gap: 10, padding: '12px 14px', borderRadius: 14, background: '#f7f7fa' }}>
+                  <label className="xp-row" style={{ gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: 13.5 }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.createLogin)}
+                      onChange={(e) => setForm((prev) => ({ ...prev, createLogin: e.target.checked }))}
+                    />
+                    <span>Create login account</span>
+                  </label>
+                  {form.createLogin && (
+                    <div className="xp-grid-2">
+                      <DownwardSelect
+                        id="olr"
+                        label="Login Role"
+                        value={form.loginRole || 'Employee'}
+                        onChange={(val) => setForm((prev) => ({ ...prev, loginRole: val }))}
+                        options={isSuperAdmin ? ['Employee', 'Admin', 'Super Admin'] : ['Employee']}
+                      />
+                      <Input
+                        id="opwd"
+                        type="password"
+                        label="Password (Optional)"
+                        placeholder="Min 8 chars, or auto-generate"
+                        autoComplete="new-password"
+                        value={form.tempPassword}
+                        onChange={(e) => setForm((prev) => ({ ...prev, tempPassword: e.target.value }))}
+                      />
+                    </div>
+                  )}
+                  {form.createLogin && (
+                    <span className="xp-muted" style={{ fontSize: 12 }}>
+                      {form.tempPassword
+                        ? 'Employee will sign in with this password (prompted to change on first login).'
+                        : 'Leave blank to auto-generate a secure temporary password.'}
+                    </span>
+                  )}
+                </div>
+
                 <label className="xp-row xp-confirm-check">
                   <input
                     type="checkbox"
