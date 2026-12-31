@@ -60,6 +60,7 @@ const STEPS = [
     { key: 'marital_status', label: 'Marital Status', placeholder: 'Select marital status', options: ['Single', 'Married', 'Divorced', 'Widowed'] },
     { key: 'languages_known', label: 'Languages Known', placeholder: 'Enter languages known' },
     { key: 'residency_status', label: 'Residential Status', placeholder: 'Select residential status', options: ['Citizen', 'Permanent Resident', 'Employment Pass', 'S Pass', 'Work Permit', 'Other'] },
+    { key: 'blood_group', label: 'Blood Group', placeholder: 'Select blood group', options: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] },
     { key: 'profile_residential_status', label: PROFILE_DOCUMENTS.profile_residential_status, type: 'attachment' },
   ] },
   { key: 'address', title: 'Residential Address', description: 'Enter current and previous residential addresses.', fields: [
@@ -72,6 +73,8 @@ const STEPS = [
     { key: 'employee_number', label: 'Employee ID', placeholder: 'Enter employee ID' },
     { key: 'main_department', label: 'Department', placeholder: 'Select department', source: 'departments' },
     { key: 'designation', label: 'Designation', placeholder: 'Enter designation', required: true },
+    { key: 'reporting_manager', label: 'Reporting Manager', placeholder: 'Select reporting manager', source: 'managers' },
+    { key: 'work_location', label: 'Work Location', placeholder: 'Select work location', source: 'sites' },
     { key: 'employment_type', label: 'Employment Type', placeholder: 'Select employment type', options: ['Full Time', 'Part Time', 'Contract', 'Intern', 'Permanent', 'Fixed-term', 'Temporary'] },
     { key: 'employment_status', label: 'Employment Status', placeholder: 'Select status', options: ['Active', 'Probation', 'On Leave', 'Terminated', 'Blocked'] },
     { key: 'joined_date', label: 'Date of Joining', type: 'date', required: true },
@@ -194,7 +197,8 @@ function profileValues(employee, details) {
     work_location: employee.site,
   };
   return Object.fromEntries(ALL_FIELDS.map(({ key, type }) => {
-    const value = String(details[key] ?? initial[key] ?? '');
+    const raw = String(details[key] ?? initial[key] ?? '').trim();
+    const value = raw === '—' ? '' : raw;
     return [key, type === 'date' ? value.slice(0, 10) : value];
   }));
 }
@@ -223,7 +227,8 @@ export default function EmployeeProfileSetupPage() {
   const { id, category } = useParams();
   const navigate = useNavigate();
   const { state } = useLocation();
-  const { showToast } = useAuth();
+  const { showToast, user } = useAuth();
+  const canEditProfile = Boolean(user?.isAdmin);
   const [original, setOriginal] = useState(null);
   const [form, setForm] = useState({});
   const [documents, setDocuments] = useState({});
@@ -465,6 +470,19 @@ export default function EmployeeProfileSetupPage() {
   }
 
   if (!step) return <Navigate to={path(STEPS[0].key)} state={originState} replace />;
+  if (user && !canEditProfile) {
+    return (
+      <div className="xp-profile-setup" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <div className="xp-card" style={{ maxWidth: 460, padding: 28, textAlign: 'center', borderRadius: 25, border: '1px solid #e3e9f4' }}>
+          <h2 style={{ margin: '0 0 8px', color: '#16243c' }}>Administrator Access Required</h2>
+          <p className="xp-muted" style={{ margin: '0 0 18px', fontSize: 14 }}>
+            Only company Administrators can edit or review master employee setup records.
+          </p>
+          <Link to={returnTo} className="xp-btn xp-btn--primary">Back to Profile</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="xp-profile-setup">

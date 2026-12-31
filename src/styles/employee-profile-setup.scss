@@ -657,3 +657,74 @@
   .xp-profile-card-heading > div { flex-wrap: wrap; }
   .xp-profile-fields { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 }
+
+/* ---------------------------------------------------------------- Home UI alignment */
+.xp-profile-setup {
+  --stat-border: #e3e9f4;
+  --stat-background: linear-gradient(155deg, #f2f7ff 0%, #fff 65%);
+  --stat-ink: #16243c;
+  --stat-label: #58677e;
+  --stat-accent: #1261c4;
+
+  background: #f3f6fb;
+  color: var(--stat-ink);
+
+  .xp-profile-stepper {
+    background: linear-gradient(180deg, #026ce7 0%, #0d4fb0 100%);
+    border-radius: 28px;
+    box-shadow: 0 12px 30px rgba(2, 108, 231, 0.22);
+  }
+
+  .xp-profile-card {
+    background: #ffffff;
+    border: 1px solid var(--stat-border);
+    border-radius: 25px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+
+  .xp-profile-review-intro {
+    background: var(--stat-background);
+    border: 1px solid var(--stat-border);
+    border-radius: 22px;
+    padding: 20px 22px;
+
+    h3 { color: var(--stat-ink); font-weight: 700; }
+    p { color: var(--stat-label); }
+  }
+
+  .xp-profile-review-section {
+    background: #ffffff;
+    border: 1px solid var(--stat-border);
+    border-radius: 22px;
+    padding: 20px 22px;
+    margin-top: 16px;
+
+    > header {
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--stat-border);
+      margin-bottom: 14px;
+
+      h4 { color: var(--stat-ink); font-weight: 700; }
+      a {
+        background: #eff6ff;
+        color: #026ce7;
+        border-radius: 100px;
+        padding: 5px 14px;
+        font-weight: 600;
+        font-size: 13px;
+
+        &:hover { background: #dbeafe; }
+      }
+    }
+
+    dl > div {
+      background: #f8fbff;
+      border: 1px solid var(--stat-border);
+      border-radius: 14px;
+      padding: 10px 14px;
+
+      dt { color: var(--stat-label); font-size: 12px; font-weight: 500; }
+      dd { color: var(--stat-ink); font-weight: 600; }
+    }
+  }
+}

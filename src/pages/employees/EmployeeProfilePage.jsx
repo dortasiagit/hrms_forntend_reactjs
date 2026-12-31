@@ -5,6 +5,7 @@ import { ChevronRight, Clock3, Copy, House, Mail, MapPinned, Phone, TriangleAler
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import MonthPicker from '../../components/ui/MonthPicker.jsx';
+import { displayShiftTime } from '../../components/ui/TimeField.jsx';
 import { CountryFlag, nationalityCountryCode } from '../../components/ui/UIKit.jsx';
 import { latestProfileDocuments } from './profileDocuments.js';
 import EmployeeDocuments, { privateEmployeeDocument } from './EmployeeDocuments.jsx';
@@ -107,7 +108,8 @@ function ProfilePhoto({ src, className }) {
 }
 
 function profileDate(value, pattern = 'd MMMM yyyy') {
-  const date = typeof value === 'string' ? parseISO(value) : null;
+  const clean = typeof value === 'string' && value.trim() !== '—' ? value.trim().slice(0, 10) : '';
+  const date = clean ? parseISO(clean) : null;
   return date && isValid(date) ? format(date, pattern) : '';
 }
 
@@ -379,6 +381,7 @@ export default function EmployeeProfilePage() {
 
   const personalFields = [
     ['Full Name', name, 795],
+    ['Legal Name', details.legal_name, 795],
     ['Passport Number', details.passport_number, 923],
     ['Gender', details.gender || employee?.gender, 825],
     ['Date of Birth', profileDate(details.date_of_birth || employee?.dateOfBirth), 807],
@@ -399,9 +402,18 @@ export default function EmployeeProfilePage() {
     ['Work Location', details.work_location || employee?.site, <HugeSvg name="location" />],
     ['Employee Level', details.employee_level || details.employee_grade, <HugeSvg name="level" />],
     ['Job Experience', details.job_experience, <HugeSvg name="experience" />],
-    ['Shift Start Time', details.shift_start_time, <HugeSvg name="shift" />],
-    ['Shift End Time', details.shift_end_time, <HugeSvg name="hours" />],
+    ['Shift Start Time', details.shift_start_time ? displayShiftTime(details.shift_start_time) : '', <HugeSvg name="shift" />],
+    ['Shift End Time', details.shift_end_time ? displayShiftTime(details.shift_end_time) : '', <HugeSvg name="hours" />],
     ...(isAdmin ? [['Salary', salary, <HugeSvg name="salary" />]] : []),
+  ];
+  const safeMapLink = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '');
+  const emergencyFields = [
+    ['Contact Name', details.primary_contact_name],
+    ['Relationship', details.primary_contact_relationship],
+    ['Phone Number', details.primary_contact_phone],
+    ['Email Address', details.primary_contact_email],
+    ['Address', details.primary_contact_address],
+    ['Country', details.primary_contact_country],
   ];
 
   return (
@@ -488,13 +500,56 @@ export default function EmployeeProfilePage() {
                       {(workDetails ? workFields : personalFields).map(([label, value, icon]) => <ProfileDetail key={label} label={label} value={value} icon={icon} />)}
                     </dl>
                     {!workDetails && (
-                      <section className="xp-employee-profile-address">
-                        <h3>Residential Address</h3>
-                        <dl>
-                          <ProfileDetail label="Current Residential Address" value={details.address_line1 || employee.address} />
-                          <ProfileDetail label="Previous Residential Address" value={details.previous_address} />
-                        </dl>
-                      </section>
+                      <>
+                        <section className="xp-employee-profile-address">
+                          <h3>Residential Address</h3>
+                          <dl>
+                            <ProfileDetail
+                              label="Current Residential Address"
+                              value={
+                                safeMapLink(details.current_address_map_link) ? (
+                                  <>
+                                    {details.address_line1 || employee.address || 'Address provided'}{' '}
+                                    <a href={safeMapLink(details.current_address_map_link)} target="_blank" rel="noreferrer" className="xp-auth-link" style={{ fontSize: 12, marginLeft: 6 }}>
+                                      View on maps ↗
+                                    </a>
+                                  </>
+                                ) : (details.address_line1 || employee.address)
+                              }
+                            />
+                            <ProfileDetail
+                              label="Previous Residential Address"
+                              value={
+                                safeMapLink(details.previous_address_map_link) ? (
+                                  <>
+                                    {details.previous_address || 'Address provided'}{' '}
+                                    <a href={safeMapLink(details.previous_address_map_link)} target="_blank" rel="noreferrer" className="xp-auth-link" style={{ fontSize: 12, marginLeft: 6 }}>
+                                      View on maps ↗
+                                    </a>
+                                  </>
+                                ) : details.previous_address
+                              }
+                            />
+                          </dl>
+                        </section>
+
+                        <section className="xp-employee-profile-address">
+                          <h3>Contact &amp; Emergency Details</h3>
+                          <dl>
+                            <ProfileDetail label="Primary Mobile" value={details.personal_mobile_number || employee.phone} icon={604} />
+                            <ProfileDetail label="Secondary Mobile" value={details.secondary_mobile_number} icon={604} />
+                            <ProfileDetail label="Primary Email" value={details.work_email || employee.email} icon={630} />
+                            <ProfileDetail label="Secondary Email" value={details.personal_email} icon={630} />
+                          </dl>
+                          {emergencyFields.some(([, v]) => v) && (
+                            <dl style={{ marginTop: 12 }}>
+                              {emergencyFields.map(([label, value]) => (
+                                <ProfileDetail key={label} label={`Emergency · ${label}`} value={value} />
+                              ))}
+                            </dl>
+                          )}
+                        </section>
+                      </>
                     )}
                   </>
                 ) : tab === 'overview' ? (
