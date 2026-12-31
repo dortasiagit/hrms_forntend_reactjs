@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { createPath, Link, useLocation, useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -69,6 +69,7 @@ const CATEGORIES = [
 export default function EmployeeEditPage() {
   const { id, category = 'personal' } = useParams();
   const navigate = useNavigate();
+  const profileOrigin = createPath(useLocation());
   const { showToast } = useAuth();
   const [employee, setEmployee] = useState(null);
   const [form, setForm] = useState({});
@@ -127,7 +128,7 @@ export default function EmployeeEditPage() {
             key={c.key}
             type="button"
             className={`xp-tab ${activeCat.key === c.key ? 'xp-tab--active' : ''}`}
-            onClick={() => navigate(`/dashboard/employees/${id}/edit/${c.key}`)}
+            onClick={() => navigate(`/dashboard/employees/${id}/edit/${c.key}`, { state: { profileOrigin } })}
           >
             {c.label}
           </button>

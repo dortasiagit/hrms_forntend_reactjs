@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Bell,
   CheckCheck,
@@ -70,6 +70,7 @@ function formatRelativeTime(iso) {
 export default function NotificationsPage() {
   const { showToast } = useAuth();
   const navigate = useNavigate();
+  const profileOrigin = createPath(useLocation());
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'inbox';
 
@@ -583,7 +584,7 @@ export default function NotificationsPage() {
                         <td>{item.expiryDate}</td>
                         <td><Badge tone={tone}>{label}</Badge></td>
                         <td style={{ textAlign: 'right' }}>
-                          <Link to={`/dashboard/employees/${item.employeeId}/edit/personal`} className="xp-auth-link">
+                          <Link to={`/dashboard/employees/${item.employeeId}/edit/personal`} state={{ profileOrigin }} className="xp-auth-link">
                             Update
                           </Link>
                         </td>

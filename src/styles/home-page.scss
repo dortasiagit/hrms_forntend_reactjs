@@ -1,0 +1,773 @@
+.xp-home-page {
+  --expiry-card-height: 190px;
+  --stat-border: #e3e9f4;
+  --stat-background: linear-gradient(155deg, #f2f7ff 0%, #fff 65%);
+  --stat-ink: #16243c;
+  --stat-label: #58677e;
+  --stat-accent: #1261c4;
+
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  container-type: inline-size;
+  color: #111827;
+
+  .statSurface {
+    background: #ffffff;
+    border: none;
+    border-radius: 25px;
+    box-shadow: none;
+  }
+
+  /* ------------------------------------------------------------------ grid */
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 900fr) 25px minmax(0, 145fr) 25px minmax(0, 305fr) 25px minmax(0, 365fr);
+    grid-template-rows: var(--expiry-card-height) 305px 215px 265px;
+    row-gap: 25px;
+    align-items: stretch;
+  }
+
+  .expiryCard {
+    grid-area: 1 / 1 / 2 / -1;
+    min-height: var(--expiry-card-height);
+  }
+
+  .liveCard {
+    grid-area: 2 / 1 / 3 / 4;
+  }
+
+  .teamsCard {
+    grid-area: 2 / 5 / 3 / 6;
+  }
+
+  .employeesCard {
+    grid-area: 2 / 7 / 4 / 8;
+  }
+
+  .staffingCard {
+    grid-area: 3 / 1 / 5 / 2;
+  }
+
+  .paydayCard {
+    grid-area: 3 / 3 / 4 / 6;
+  }
+
+  .attendanceCard {
+    grid-area: 4 / 3 / 5 / -1;
+  }
+
+  /* ------------------------------------------------------------------ cards */
+  .card {
+    background: #ffffff;
+    border-radius: 25px;
+    padding: 16px 20px 28px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .card.statSurface {
+    background: #ffffff;
+    border-radius: 25px;
+    box-shadow: none;
+    border: none;
+  }
+
+  .cardHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .cardBody {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .cardBody > * {
+    flex-shrink: 0;
+  }
+
+  .cardTitle {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 24px;
+    letter-spacing: -0.5px;
+    color: #1d1d1f;
+  }
+
+  .cardSub {
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: #8e8e93;
+  }
+
+  .arrowBtn {
+    width: 34px;
+    height: 34px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #f0f6ff;
+    color: #007aff;
+    text-decoration: none;
+    flex-shrink: 0;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.16s ease;
+  }
+
+  .arrowBtn:hover {
+    background: #007aff;
+    color: #ffffff;
+  }
+
+  .arrowBtn:active {
+    transform: scale(0.94);
+  }
+
+  .headRight {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .updated {
+    font-size: 13px;
+    color: #9ca3af;
+    white-space: nowrap;
+  }
+
+  .emptyNote {
+    margin: 8px 0;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: #f7f8fa;
+    color: #6b7280;
+    font-size: 13.5px;
+  }
+
+  .emptyNote.small {
+    margin: 14px 0 0;
+  }
+
+  /* avatars */
+  .avatar {
+    border-radius: 50%;
+    overflow: hidden;
+    background: #e5e7eb;
+    color: #6b7280;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .avatar48 {
+    width: 50px;
+    height: 50px;
+    font-size: 16px;
+  }
+
+  .avatar40 {
+    width: 40px;
+    height: 40px;
+    font-size: 13px;
+  }
+
+  /* ------------------------------------------------------------------ expiry alerts */
+  .expiryList {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max(min(240px, 100%), calc((100% - 48px) / 4));
+    gap: 16px;
+    overflow-x: auto;
+  }
+
+  .expiryItem {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 80px;
+    box-sizing: border-box;
+    background: #f8f8fa;
+    border: 1px solid #e9e9ed;
+    border-radius: 18px;
+    padding: 10px 16px 10px 10px;
+    text-decoration: none;
+    color: inherit;
+    transition: background-color 0.15s ease;
+  }
+
+  .expiryItem:hover {
+    background: #eceef5;
+  }
+
+  .expiryAvatar {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 58px;
+    width: 58px;
+    height: 58px;
+    box-sizing: border-box;
+    border: 2px solid #ff9500;
+    border-radius: 50%;
+  }
+
+  .expiryAvatar .avatar {
+    background: #ede6f4;
+    color: #7e5b92;
+  }
+
+  .expiryDays {
+    position: absolute;
+    right: -8px;
+    bottom: -7px;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 28px;
+    height: 28px;
+    padding-inline: 2px;
+    border: 2px solid #f8f8fa;
+    border-radius: 14px;
+    background: #ff3b30;
+    color: #fff;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .expiryText {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .expiryTitle {
+    font-size: 15px;
+    font-weight: 500;
+    color: #1d1d1f;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .expirySub {
+    font-size: 13px;
+    color: #6e6e73;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .expiryItem.expired .expirySub {
+    color: #dc2626;
+  }
+
+  .expiryArrow {
+    color: #8e8e93;
+    flex-shrink: 0;
+  }
+
+  /* ------------------------------------------------------------------ live sites */
+  .siteRow {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 25px;
+  }
+
+  .site {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .siteMap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 0.96;
+    max-height: 196px;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #1e293b;
+    isolation: isolate;
+  }
+
+  .siteMapCanvas {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .siteMapCanvas .leaflet-container {
+    width: 100%;
+    height: 100%;
+  }
+
+  .siteMapCanvas .leaflet-control-container {
+    display: none;
+  }
+
+  .siteShade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(30, 41, 82, 0.62) 0%, rgba(15, 23, 42, 0.86) 100%);
+    z-index: 500;
+    pointer-events: none;
+  }
+
+  .siteCount {
+    position: absolute;
+    left: 12px;
+    bottom: 10px;
+    z-index: 600;
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: auto auto;
+    column-gap: 6px;
+    align-items: center;
+    color: #ffffff;
+    pointer-events: none;
+  }
+
+  .siteCount svg {
+    grid-row: 1 / span 2;
+  }
+
+  .siteNum {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.1;
+  }
+
+  .siteLabel {
+    font-size: 12.5px;
+    opacity: 0.85;
+    line-height: 1.1;
+  }
+
+  .siteName {
+    font-size: 15px;
+    font-weight: 500;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  /* ------------------------------------------------------------------ teams */
+  .rank {
+    font-size: 20px;
+    font-weight: 500;
+    color: #007aff;
+    line-height: 1;
+  }
+
+  .teamBody {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .teamArrow {
+    background: none;
+    border: none;
+    color: #6b7280;
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 8px;
+    display: flex;
+  }
+
+  .teamArrow:hover {
+    background: #f3f4f6;
+    color: #111827;
+  }
+
+  .teamCenter {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .teamIcon {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    background: #cfe3f5;
+    color: #5b7a99;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 8px;
+  }
+
+  .teamName {
+    font-size: 15px;
+    font-weight: 500;
+    text-align: center;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .teamCount {
+    font-size: 13px;
+    color: #9ca3af;
+  }
+
+  .teamMembers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 16px;
+  }
+
+  .teamMembersLabel {
+    font-size: 13px;
+    color: #9ca3af;
+    line-height: 1.3;
+  }
+
+  .avatarStack {
+    display: flex;
+  }
+
+  .avatarStack .avatar {
+    border: 2px solid #ffffff;
+    margin-left: -10px;
+  }
+
+  .avatarStack .avatar:first-child {
+    margin-left: 0;
+  }
+
+  /* ------------------------------------------------------------------ employees by category */
+  .gaugeWrap {
+    position: relative;
+    margin: 2px auto 0;
+    width: 100%;
+    max-width: 338px;
+    container-type: inline-size;
+  }
+
+  .gauge {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .gaugeCenter {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 8%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .gaugeLabel {
+    font-size: min(13px, 5.2cqi);
+    color: #6b7280;
+  }
+
+  .gaugeTotal {
+    font-size: min(25px, 10cqi);
+    font-weight: 500;
+    line-height: 1.15;
+    color: #111827;
+  }
+
+  .categoryTable {
+    margin-top: 14px;
+    border-top: 1px dashed #d1d5db;
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .categoryRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(max-content, 0.8fr) minmax(max-content, 1fr);
+    column-gap: 8px;
+    align-items: center;
+    font-size: 13px;
+    color: #111827;
+  }
+
+  .categoryRow span:nth-child(2) {
+    text-align: center;
+  }
+
+  .categoryRow span:nth-child(3) {
+    text-align: right;
+  }
+
+  .categoryHead {
+    font-size: 13px;
+    color: #9ca3af;
+  }
+
+  .categoryName {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #4b5563;
+    overflow-wrap: anywhere;
+  }
+
+  .swatch {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  /* ------------------------------------------------------------------ staffing & payday */
+  .staffingSub {
+    font-size: 16px;
+    color: #515157;
+  }
+
+  .staffingLegend,
+  .staffingSite,
+  .paydayStatus {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .staffingLegend,
+  .staffingNote,
+  .paydayStatus {
+    color: #616167;
+    font-size: 13px;
+  }
+
+  .staffingLegend i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: #007aff;
+  }
+
+  .staffingList {
+    display: grid;
+    gap: 20px;
+    padding: 0;
+    margin: 22px 0 0;
+    list-style: none;
+  }
+
+  .staffingSite {
+    font-size: 16px;
+    color: #1d1d1f;
+    text-decoration: none;
+  }
+
+  .staffingSite:hover {
+    color: #007aff;
+  }
+
+  .staffingMarks {
+    display: flex;
+    gap: 3px;
+    height: 23px;
+    margin: 8px 0;
+  }
+
+  .staffingMarks i {
+    flex: 1;
+    border-radius: 9999px;
+    background: #007aff;
+  }
+
+  .paydaySummary {
+    margin-block: auto 12px;
+  }
+
+  .paydayStatus {
+    justify-content: flex-start;
+    margin-bottom: 10px;
+  }
+
+  .paydayPercent {
+    color: #1d1d1f;
+    font-size: 25px;
+    font-weight: 500;
+  }
+
+  .paydayTrack {
+    height: 8px;
+    border-radius: 9999px;
+    background: #e9e9ed;
+  }
+
+  /* ------------------------------------------------------------------ daily attendance */
+  .monthLabel {
+    font-size: 18px;
+    font-weight: 500;
+    color: #111827;
+    padding-right: 12px;
+  }
+
+  .weekRow {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dayLabel {
+    font-size: 13px;
+    color: #6b7280;
+  }
+
+  .ring {
+    position: relative;
+    width: min(66px, 100%);
+    aspect-ratio: 1;
+  }
+
+  .ringSvg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+
+  .ringTrack,
+  .ringValue {
+    fill: none;
+    stroke-width: 3.6;
+  }
+
+  .ringTrack {
+    stroke: #dfe3e8;
+  }
+
+  .ringValue {
+    stroke: #059669;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.6s ease;
+  }
+
+  .ringText {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 500;
+    color: #111827;
+  }
+
+  .ringDash {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 26px;
+    height: 3px;
+    border-radius: 2px;
+    background: #9ca3af;
+    transform: translate(-50%, -50%);
+  }
+
+  .ringBadge {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid #ffffff;
+  }
+
+  @container (max-width: 1170px) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto;
+      gap: 25px;
+    }
+
+    .grid > .card {
+      grid-area: auto;
+    }
+
+    .grid > :is(.expiryCard, .liveCard, .attendanceCard) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container (max-width: 640px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .card {
+      padding-inline: 16px;
+    }
+
+    .cardHead,
+    .headRight {
+      flex-wrap: wrap;
+    }
+
+    .weekRow {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      row-gap: 16px;
+    }
+
+    .siteRow {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

@@ -1,90 +1,84 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home,
-  Users,
-  Building2,
-  MapPin,
-  Clock,
-  BarChart3,
-  Bell,
-  LifeBuoy,
-  Settings,
-  LogOut,
-  Menu,
-  X,
-  CalendarOff,
-  Wallet,
-  ClipboardCheck,
-  UserCheck,
-  Receipt,
-  Scale,
-  ChevronsLeft,
-  MoreHorizontal,
-  User,
-  ShieldCheck,
+  Bell, Building2, CreditCard, Flag, HelpCircle, LogOut, MessageSquare,
+  Settings, ShieldCheck, User,
 } from 'lucide-react';
 import { api } from '../api/client.js';
+import { Avatar, Modal } from '../components/ui/UIKit.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { Avatar } from '../components/ui/UIKit.jsx';
+import '../styles/dashboard-sidebar.scss';
+import '../styles/dashboard-header.scss';
 
-const NAV_GROUPS = [
-  {
-    label: 'Workspace',
-    items: [
-      { to: '/dashboard', label: 'Home', icon: Home, end: true },
-      { to: '/dashboard/employees', label: 'Employees', icon: Users },
-      { to: '/dashboard/departments', label: 'Departments', icon: Building2 },
-      { to: '/dashboard/attendance', label: 'Attendance', icon: MapPin },
-    ],
-  },
-  {
-    label: 'Operations',
-    items: [
-      { to: '/dashboard/timesheet', label: 'Timesheets', icon: Clock },
-      { to: '/dashboard/leave', label: 'Leave', icon: CalendarOff },
-      { to: '/dashboard/payroll', label: 'Payroll', icon: Wallet },
-      { to: '/dashboard/statutory-rates', label: 'Statutory Rates', icon: Scale },
-      { to: '/dashboard/approvals', label: 'Approvals', icon: ClipboardCheck },
-      { to: '/dashboard/supervisors', label: 'Supervisors', icon: UserCheck },
-      { to: '/dashboard/claims', label: 'Claims', icon: Receipt },
-      { to: '/dashboard/analytics', label: 'Intelligence', icon: BarChart3 },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { to: '/dashboard/notifications', label: 'Notifications', icon: Bell },
-      { to: '/dashboard/report', label: 'Report Issue', icon: LifeBuoy },
-      { to: '/dashboard/settings', label: 'Settings', icon: Settings },
-    ],
-  },
+const ASSET_PATH = '/xentra-people-logo';
+const NAV_ITEMS = [
+  { path: 'home', label: 'Dashboard', icon: 'Home03Icon' },
+  { path: 'employees', label: 'People', icon: 'Contact01Icon' },
+  { path: 'departments', label: 'Department', icon: 'Building03Icon' },
+  { path: 'attendance', label: 'Attendance', icon: 'Clock01Icon' },
 ];
+
+const WORKSPACE_LINKS = [
+  { path: 'settings/company/profile', label: 'Company Profile', icon: Building2 },
+  { path: 'notifications', label: 'Notifications', icon: Bell },
+  { path: 'settings', label: 'Settings', icon: Settings },
+  { path: 'report', label: 'Help Center', icon: HelpCircle },
+  { path: 'report', label: 'Report Issue', icon: Flag },
+  { path: 'report', label: 'Send Feedback', icon: MessageSquare },
+];
+
+const ADDITIONAL_LINKS = [
+  { path: 'leave', label: 'Leave' },
+  { path: 'statutory-rates', label: 'Statutory Rates' },
+  { path: 'approvals', label: 'Approvals' },
+  { path: 'supervisors', label: 'Supervisors' },
+  { path: 'claims', label: 'Claims' },
+  { path: 'settings/account/personal', label: 'My Profile', icon: User },
+  { path: 'settings/security/2fa', label: '2FA & Passkeys', icon: ShieldCheck },
+];
+
+function dashboardPath(path) {
+  return path === 'home' ? '/dashboard' : `/dashboard/${path}`;
+}
+
+function matchesPath(pathname, path) {
+  const url = dashboardPath(path);
+  return pathname === url || (path !== 'home' && pathname.startsWith(`${url}/`));
+}
 
 export default function DashboardLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [sidebarOpen, setSidebarOpen] = useState(false); // mobile drawer
-  const [pinned, setPinned] = useState(() => {
+  const [collapsed, setCollapsed] = useState(() => {
     try {
-      const saved = localStorage.getItem('xentra_sidebar_pinned');
-      return saved === null ? true : saved === 'true';
+      return localStorage.getItem('xentra_sidebar_pinned') === 'false';
     } catch {
-      return true;
+      return false;
     }
   });
-  const [hovered, setHovered] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [subscriptionOpen, setSubscriptionOpen] = useState(false);
+  const [company, setCompany] = useState(null);
   const [unread, setUnread] = useState(0);
   const profileRef = useRef(null);
+  const companyButtonRef = useRef(null);
 
-  const isExpanded = pinned || hovered || sidebarOpen;
+  const companyName = company?.name || user?.companyName || 'Xentra People';
+  const companyLogo = company?.logo_url || user?.companyLogoUrl || '/default-profile/default-company-profile.svg';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/api/v1/hrms/settings/company', { signal: controller.signal })
+      .then(({ data }) => setCompany(data?.company || null))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [user]);
 
   useEffect(() => {
     const fetchUnread = () => {
-      api.get('/api/v1/hrms/notifications').then((r) => {
-        if (r.data?.unreadCount != null) setUnread(r.data.unreadCount);
+      api.get('/api/v1/hrms/notifications').then(({ data }) => {
+        if (data?.unreadCount != null) setUnread(data.unreadCount);
       }).catch(() => {});
     };
     fetchUnread();
@@ -93,242 +87,200 @@ export default function DashboardLayout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    const onDocClick = (e) => {
-      if (profileRef.current && !profileRef.current.contains(e.target)) {
+    setProfileMenuOpen(false);
+    if (matchesPath(location.pathname, 'settings')) setCollapsed(true);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onPointerDown = (event) => {
+      if (!profileRef.current?.contains(event.target)) setProfileMenuOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
         setProfileMenuOpen(false);
+        companyButtonRef.current?.focus();
       }
     };
-    const onKey = (e) => {
-      if (e.key === 'Escape') setProfileMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [profileMenuOpen]);
 
-  const togglePin = () => {
-    setPinned((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('xentra_sidebar_pinned', String(next));
-      } catch {}
-      if (!next) setHovered(false);
-      return next;
-    });
-  };
+  function toggleSidebar() {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem('xentra_sidebar_pinned', String(collapsed));
+    } catch {}
+  }
 
-  const handleLogout = async () => {
+  function openSubscription() {
+    setProfileMenuOpen(false);
+    setSubscriptionOpen(true);
+  }
+
+  async function handleLogout() {
     setProfileMenuOpen(false);
     await logout();
     navigate('/login');
-  };
+  }
 
-  const currentNav = NAV_GROUPS.flatMap((g) => g.items).find((item) =>
-    item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
-  );
+  function workspaceLink({ path, label, icon: Icon }) {
+    return (
+      <Link key={label} to={dashboardPath(path)} className="dropdownItem"
+        onClick={() => setProfileMenuOpen(false)}>
+        {Icon && <Icon size={16} className="dropdownIcon" aria-hidden="true" />}
+        <span>{label}</span>
+      </Link>
+    );
+  }
+
+  const currentNav = [...NAV_ITEMS, { path: 'report', label: 'Help & Support' }, ...ADDITIONAL_LINKS, ...WORKSPACE_LINKS]
+    .filter((item) => matchesPath(location.pathname, item.path))
+    .sort((first, second) => second.path.length - first.path.length)[0];
+  const isHome = matchesPath(location.pathname, 'home');
+  const isPeople = matchesPath(location.pathname, 'employees');
+  const isCompactHeader = isHome || isPeople || matchesPath(location.pathname, 'departments');
+  const PageTitle = isHome ? 'h1' : 'div';
+  const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(' ')
+    || user?.fullName || user?.email?.split('@')[0] || 'there';
+  const pageSubtitle = isHome ? 'Workforce and attendance overview' : isPeople ? 'View and manage your employees' : '';
 
   return (
-    <div className={`xp-dash-shell ${pinned ? 'xp-dash-shell--pinned' : 'xp-dash-shell--mini'}`}>
-      {sidebarOpen && (
-        <div className="xp-sidebar-backdrop" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
-      )}
-
-      <aside
-        className={`xp-smarthr-sidebar ${pinned ? 'is-pinned' : 'is-mini'} ${hovered ? 'is-hovered' : ''} ${sidebarOpen ? 'is-mobile-open' : ''}`}
-        onMouseEnter={() => { if (!pinned) setHovered(true); }}
-        onMouseLeave={() => { if (!pinned) { setHovered(false); setProfileMenuOpen(false); } }}
-        aria-label="Primary Navigation"
-      >
-        {/* Header: Brand logo + collapse/pin toggle */}
-        <div className="xp-sh-head">
-          <button
-            type="button"
-            className="xp-sh-brand"
-            onClick={() => navigate('/dashboard')}
-            title={user?.companyName || 'Xentra People'}
-          >
-            <span className="xp-sh-logo-ring">
-              <img
-                src={user?.companyLogoUrl || '/xentra-people-logo/xentra-bluelogo.svg'}
-                alt="Xentra People"
-              />
-            </span>
-            <span className="xp-sh-brand-text">{user?.companyName || 'Xentra People'}</span>
-          </button>
-
-          {sidebarOpen ? (
-            <button
-              type="button"
-              className="xp-sh-toggle"
-              onClick={() => setSidebarOpen(false)}
-              aria-label="Close navigation"
-            >
-              <X size={15} />
+    <div className="xp-dash-shell">
+      <aside className={`sidebar${collapsed ? ' collapsed' : ''}`} aria-label="Main navigation">
+        <div className="header">
+          <Link to="/dashboard" className="mobileLogoLink" aria-label="Xentra People Home">
+            <img className="brandIconOnly" src={`${ASSET_PATH}/xentra-bluelogo.svg`} alt="" />
+          </Link>
+          {collapsed ? (
+            <button type="button" className="collapsedLogoBtn" onClick={toggleSidebar}
+              aria-label="Expand sidebar" title="Expand sidebar">
+              <span className="logoSwapContainer">
+                <img className="brandIconOnly" src={`${ASSET_PATH}/xentra-bluelogo.svg`} alt="" />
+                <span className="expandHoverIcon" aria-hidden="true" />
+              </span>
             </button>
           ) : (
-            <button
-              type="button"
-              className={`xp-sh-toggle ${!pinned ? 'is-rotated' : ''}`}
-              onClick={togglePin}
-              title={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}
-              aria-label={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}
-            >
-              <ChevronsLeft size={15} />
-            </button>
+            <>
+              <Link to="/dashboard" className="logoLink" aria-label="Xentra People Home">
+                <img className="brandLogoFull" src={`${ASSET_PATH}/xentra-sidebar-logo.svg`} alt="" />
+              </Link>
+              <button type="button" className="iconButton" onClick={toggleSidebar}
+                aria-label="Collapse sidebar" title="Collapse sidebar">
+                <span className="collapseIcon" aria-hidden="true" />
+              </button>
+            </>
           )}
         </div>
 
-        {/* Scrollable navigation groups */}
-        <nav className="xp-sh-nav">
-          {NAV_GROUPS.map((g) => (
-            <div key={g.label} className="xp-sh-group">
-              <div className="xp-sh-title">
-                <span>{g.label}</span>
-              </div>
-              {g.items.map((item) => {
-                const badgeCount = item.label === 'Notifications' ? unread : 0;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    title={!isExpanded ? item.label : undefined}
-                    onClick={() => setSidebarOpen(false)}
-                    className={({ isActive }) => `xp-sh-item ${isActive ? 'is-active' : ''}`}
-                  >
-                    <span className="xp-sh-icon-circle">
-                      <item.icon size={17} />
-                      {badgeCount > 0 && <span className="xp-sh-dot-badge" aria-hidden="true" />}
-                    </span>
-                    <span className="xp-sh-label">{item.label}</span>
-                    {badgeCount > 0 && <span className="xp-sh-pill-badge">{badgeCount}</span>}
-                  </NavLink>
-                );
-              })}
-            </div>
-          ))}
+        {!collapsed && <div className="sectionLabel">Categories</div>}
+        <nav className="menuSection" aria-label="Categories">
+          <div className="navGroup">
+            {NAV_ITEMS.map(({ path, label, icon }) => (
+              <NavLink key={path} to={dashboardPath(path)} end={path === 'home'} title={label} aria-label={label}
+                className={({ isActive }) => `navLink${isActive ? ' active' : ''}`}>
+                <span className="navIcon" aria-hidden="true"
+                  style={{ '--nav-icon': `url(${ASSET_PATH}/${icon}.svg)` }} />
+                <span className="navLabel">{label}</span>
+              </NavLink>
+            ))}
+          </div>
         </nav>
 
-        {/* Footer: Floating pill profile button + popover */}
-        <div className="xp-sh-footer" ref={profileRef}>
-          {profileMenuOpen && (
-            <div className="xp-sh-popover" role="menu">
-              <div className="xp-sh-popover-head">
-                <strong>{user?.fullName || 'User'}</strong>
-                <span>{user?.email}</span>
-              </div>
-              <button
-                type="button"
-                className="xp-sh-popover-item"
-                onClick={() => { setProfileMenuOpen(false); setSidebarOpen(false); navigate('/dashboard/settings/account/personal'); }}
-              >
-                <User size={15} />
-                <span>My Profile</span>
-              </button>
-              <button
-                type="button"
-                className="xp-sh-popover-item"
-                onClick={() => { setProfileMenuOpen(false); setSidebarOpen(false); navigate('/dashboard/settings/security/2fa'); }}
-              >
-                <ShieldCheck size={15} />
-                <span>2FA &amp; Passkeys</span>
-              </button>
-              <button
-                type="button"
-                className="xp-sh-popover-item"
-                onClick={() => { setProfileMenuOpen(false); setSidebarOpen(false); navigate('/dashboard/settings'); }}
-              >
-                <Settings size={15} />
-                <span>Account Settings</span>
-              </button>
-              <div className="xp-sh-popover-sep" />
-              <button
-                type="button"
-                className="xp-sh-popover-item is-danger"
-                onClick={handleLogout}
-              >
-                <LogOut size={15} />
-                <span>Sign out</span>
-              </button>
-            </div>
-          )}
+        <div className="bottomSection">
+          <div className="navGroup">
+            <button type="button" className={`navLink subscriptionRow${subscriptionOpen ? ' active' : ''}`} onClick={openSubscription}
+              title="Subscription (PRO)" aria-label="Open subscription">
+              <span className="navIcon" aria-hidden="true"
+                style={{ '--nav-icon': `url(${ASSET_PATH}/StarIcon.svg)` }} />
+              <span className="navLabel">Subscription</span>
+              <span className="proBadge">PRO</span>
+            </button>
 
-          <button
-            type="button"
-            className={`xp-sh-profile-btn ${profileMenuOpen ? 'is-open' : ''}`}
-            onClick={() => setProfileMenuOpen((v) => !v)}
-            aria-expanded={profileMenuOpen}
-            title={!isExpanded ? `${user?.fullName || 'User'}` : undefined}
-          >
-            <span className="xp-sh-avatar-wrap">
-              <Avatar name={user?.fullName || user?.email} src={user?.avatarUrl} size={36} />
-              <span className="xp-sh-online-dot" aria-hidden="true" />
-            </span>
-            <span className="xp-sh-profile-meta">
-              <strong>{user?.fullName || 'User'}</strong>
-              <span>{user?.isAdmin ? 'Administrator' : 'Employee'}</span>
-            </span>
-            <MoreHorizontal size={16} className="xp-sh-profile-more" />
-          </button>
+            <NavLink to="/dashboard/report" title="Help & Support" aria-label="Help & Support"
+              className={({ isActive }) => `navLink${isActive ? ' active' : ''}`}>
+              <span className="navIcon" aria-hidden="true"
+                style={{ '--nav-icon': `url(${ASSET_PATH}/CustomerService01Icon.svg)` }} />
+              <span className="navLabel">Help &amp; Support</span>
+            </NavLink>
+          </div>
+
+          <div className="companyCardWrapper" ref={profileRef}>
+            <button type="button" className={`companyCard${profileMenuOpen ? ' companyCardActive' : ''}`}
+              ref={companyButtonRef} onClick={() => setProfileMenuOpen(!profileMenuOpen)}
+              aria-expanded={profileMenuOpen} aria-controls={profileMenuOpen ? 'workspace-menu' : undefined}
+              aria-label="Toggle workspace menu" title={companyName}>
+              <span className="companyLogoBox">
+                <img className="companyLogoImg" src={companyLogo} alt="" />
+              </span>
+              <span className="companyInfo">
+                <span className="companyName">{companyName}</span>
+                {company?.sector && <span className="companySector">{company.sector}</span>}
+              </span>
+            </button>
+            {profileMenuOpen && (
+              <div id="workspace-menu" className={`dropdownMenu${collapsed ? ' dropdownMenuCollapsed' : ''}`}>
+                <div className="dropdownHeader">
+                  <span className="dropdownUserName">{user?.fullName || 'User'}</span>
+                  <span className="dropdownUserEmail">{user?.email}</span>
+                </div>
+                <div className="dropdownDivider" />
+                {workspaceLink(WORKSPACE_LINKS[0])}
+                <button type="button" className="dropdownItem" onClick={openSubscription}>
+                  <CreditCard size={16} className="dropdownIcon" aria-hidden="true" />
+                  Subscription
+                </button>
+                {WORKSPACE_LINKS.slice(1).map(workspaceLink)}
+                <div className="dropdownDivider" />
+                {ADDITIONAL_LINKS.map(workspaceLink)}
+                <div className="dropdownDivider" />
+                <button type="button" className="dropdownItem logoutItem" onClick={handleLogout}>
+                  <LogOut size={16} className="dropdownIcon" aria-hidden="true" />
+                  Log out
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
-      <div className="xp-dash-main">
-        <header className="xp-topbar">
-          <div className="xp-row" style={{ gap: 12 }}>
-            <button
-              type="button"
-              className="xp-icon-btn xp-mobile-menu-btn"
-              onClick={() => setSidebarOpen((v) => !v)}
-              aria-label="Toggle navigation menu"
-            >
-              <Menu size={19} />
-            </button>
-            <div className="xp-topbar-crumb">
-              <span>{user?.companyName || 'Xentra People'}</span>
-              <span style={{ color: '#cbd5e1' }}>/</span>
-              <strong>{currentNav?.label || 'Dashboard'}</strong>
-            </div>
-          </div>
-          <div className="xp-row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="xp-sh-glass-circle"
-              onClick={() => navigate('/dashboard/notifications')}
-              title="Notifications"
-            >
-              <Bell size={17} />
-              {unread > 0 && <span className="xp-notif-dot" />}
-            </button>
-            <button
-              type="button"
-              className="xp-sh-glass-circle"
-              onClick={() => navigate('/dashboard/settings')}
-              title="Settings"
-            >
-              <Settings size={17} />
-            </button>
-            <button
-              type="button"
-              className="xp-sh-glass-circle xp-sh-glass-circle--danger"
-              onClick={handleLogout}
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
-        </header>
+      <Modal open={subscriptionOpen} onClose={() => setSubscriptionOpen(false)} title="Subscription">
+        <p>Contact your workspace administrator for subscription details.</p>
+      </Modal>
 
-        <main className="xp-page-body">
+      <main className="xp-dash-main">
+        <div className="xp-page-body">
+          <header className={`xp-dashboard-header${isCompactHeader ? ' xp-dashboard-header--organization' : ''}`}>
+            <div>
+              <PageTitle className="pageTitle">{isHome ? 'Dashboard' : currentNav?.label || 'Dashboard'}</PageTitle>
+              {pageSubtitle && <p className="pageSubtitle">{pageSubtitle}</p>}
+            </div>
+            <div className="userChip">
+              <div className="userChipAvatarRing" aria-hidden="true">
+                <div className="userChipAvatar">
+                  <Avatar name={displayName} src={user?.avatarUrl} size={46} color="#e5e7eb" />
+                </div>
+              </div>
+              <div className="userChipText">
+                <span className="userChipName" title={displayName}>{displayName}</span>
+                <span className="userChipRole">{user?.designation || 'Team Member'}</span>
+              </div>
+              <Link to="/dashboard/notifications" className="bellBtn" title="Notifications"
+                aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}>
+                <img className="bellIcon" src={`${ASSET_PATH}/Notification01Icon.svg`} alt="" />
+                {unread > 0 && <span className="bellDot" aria-hidden="true" />}
+              </Link>
+            </div>
+          </header>
           <div key={location.pathname} className="xp-page-enter">
             <Outlet />
           </div>
-        </main>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }

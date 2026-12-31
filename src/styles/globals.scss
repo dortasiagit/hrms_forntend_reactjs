@@ -186,6 +186,18 @@ body {
 }
 
 html {
+    --app-scale: 0.9;
+    --app-profile-pill-background: #656565;
+    --app-sidebar-width: 264px;
+    --app-sidebar-inset: 14px;
+    --app-sidebar-gap: 14px;
+    --app-page-padding-start: 20px;
+    --app-page-padding-end: 18px;
+    --app-page-padding-top: 22px;
+    --app-viewport-height: calc(100vh / var(--app-scale));
+    --app-dynamic-viewport-height: calc(100dvh / var(--app-scale));
+    --app-viewport-width: calc(100vw / var(--app-scale));
+    zoom: var(--app-scale);
     height: 100%;
     font-family: var(--font-inter), -apple-system, BlinkMacSystemFont,
         'Segoe UI', Roboto, sans-serif;
@@ -193,7 +205,7 @@ html {
 
 html,
 body {
-    max-width: 100vw;
+    max-width: var(--app-viewport-width);
     overflow-x: clip;
     font-family: var(--font-inter), -apple-system, BlinkMacSystemFont,
         'Segoe UI', Roboto, sans-serif;

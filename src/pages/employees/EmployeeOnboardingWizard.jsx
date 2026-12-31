@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save, CheckCircle2, AlertTriangle, Check } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Card, Input, Select, Badge } from '../../components/ui/UIKit.jsx';
+import { Button, Card, Input, Select, Badge, SingaporePhoneInput } from '../../components/ui/UIKit.jsx';
 
 const STEPS = [
   'Residency & Identity',
@@ -217,7 +217,8 @@ export default function EmployeeOnboardingWizard() {
 
         {step === 1 && (
           <div className="xp-grid-2">
-            <Input label="Mobile Number (with country code)" required value={data.personal_mobile_number} onChange={(e) => set('personal_mobile_number', e.target.value)} placeholder="+65 91234567" />
+            <SingaporePhoneInput label="Mobile number" required value={data.personal_mobile_number}
+              onValueChange={(phone) => set('personal_mobile_number', phone)} />
             <Input type="email" label="Work Email" value={data.work_email} onChange={(e) => set('work_email', e.target.value)} />
             <Input type="email" label="Personal Email" value={data.personal_email} onChange={(e) => set('personal_email', e.target.value)} />
             <Select label="Gender" value={data.gender} onChange={(e) => set('gender', e.target.value)} options={['', 'Male', 'Female', 'Other']} />
