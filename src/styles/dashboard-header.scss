@@ -1,0 +1,176 @@
+.xp-dashboard-header {
+  display: flex;
+  min-height: 62px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+
+  .pageTitle {
+    margin: 0;
+    font-size: 27px;
+    font-weight: 600;
+    line-height: 33px;
+    letter-spacing: -0.8px;
+    color: #1c1c1e;
+    overflow-wrap: anywhere;
+  }
+
+  .pageSubtitle {
+    margin: 3px 0 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: #8e8e93;
+  }
+
+  .userChip {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: min(354px, 100%);
+    min-height: 72px;
+    box-sizing: border-box;
+    background: var(--app-profile-pill-background);
+    border: 1px solid #ffffff26;
+    border-radius: 100px;
+    padding: 7px 15px 7px 10px;
+  }
+
+  .userChipAvatarRing {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    padding: 2px;
+    background: linear-gradient(140deg, #a0ddff 2%, #369cff 40%, #2256d5 77%, #537dff);
+    box-sizing: border-box;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .userChipAvatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #e5e7eb;
+    border: 1px solid #656565;
+    box-sizing: border-box;
+    color: #1f2937;
+    font-size: 16px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .userChipAvatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .userChipText {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.2;
+    gap: 3px;
+  }
+
+  .userChipName,
+  .userChipRole {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .userChipName {
+    font-size: 16px;
+    font-weight: 600;
+    color: #ffffff;
+    letter-spacing: -0.01em;
+  }
+
+  .userChipRole {
+    font-size: 12px;
+    font-weight: 400;
+    color: #dbdbdb;
+  }
+
+  .bellBtn {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #ffffff1a;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease;
+  }
+
+  .bellBtn:hover {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .bellDot {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ff5d5d;
+    border: 1px solid #656565;
+    box-sizing: border-box;
+  }
+
+
+  .userChipAvatar > .xp-avatar {
+    width: 100% !important;
+    height: 100% !important;
+    color: inherit;
+    box-shadow: none;
+  }
+
+  .bellIcon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .bellBtn:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+  }
+
+  &--organization {
+    gap: 12px;
+
+    .userChip {
+      width: min(300px, 100%);
+      min-height: 60px;
+      padding-block: 5px;
+    }
+
+    .userChipAvatarRing {
+      width: 46px;
+      height: 46px;
+    }
+
+    .userChipName { font-size: 14px; }
+    .bellBtn { width: 34px; height: 34px; }
+  }
+
+  @media (max-width: 400px) {
+    .userChip { gap: 8px; padding-inline: 7px; }
+    .userChipAvatarRing { width: 38px; height: 38px; }
+  }
+}

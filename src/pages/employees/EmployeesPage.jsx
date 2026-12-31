@@ -1,23 +1,252 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { Plus, Search, Download, Trash2, Edit3, Users, KeyRound, MapPin } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { createPath, Link, useLocation, useNavigate } from 'react-router-dom';
+import lottie from 'lottie-web';
+import {
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CornerDownLeft,
+  KeyRound,
+  Mail,
+  MapPin,
+  MoreVertical,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  User,
+  UserCheck,
+  UserMinus,
+  UserX,
+  X,
+} from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Input, Select, Badge, Drawer, Modal, Avatar, EmptyState } from '../../components/ui/UIKit.jsx';
-import { exportToExcel } from '../../utils/exportExcel.js';
+import { AvatarRing } from '../../components/ui/AvatarRing.jsx';
+import { Badge, Button, Input, Modal, Select, SingaporePhoneInput } from '../../components/ui/UIKit.jsx';
+import '../../styles/employees-page.scss';
+
+const SORT_OPTIONS = [
+  { id: 'name-asc', label: 'Name (A → Z)' },
+  { id: 'name-desc', label: 'Name (Z → A)' },
+  { id: 'email-asc', label: 'Email (A → Z)' },
+  { id: 'email-desc', label: 'Email (Z → A)' },
+  { id: 'date-desc', label: 'Recent Joined' },
+  { id: 'date-asc', label: 'Oldest Joined' },
+];
+
+const STATUS_OPTIONS = [
+  { id: 'all', label: 'All Statuses' },
+  { id: 'Active', label: 'Active' },
+  { id: 'Probation', label: 'Probation' },
+  { id: 'On Leave', label: 'On Leave' },
+  { id: 'Terminated', label: 'Terminated' },
+  { id: 'Blocked', label: 'Blocked' },
+];
+const CREATE_ROLE = 'create-department-role';
+
+function DownwardSelect({ id, label, value, onChange, options = [] }) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (e) => {
+      if (menuRef.current?.contains(e.target) || triggerRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const selectedOption = options.find((opt) => (typeof opt === 'string' ? opt : opt.value) === value);
+  const displayLabel = selectedOption
+    ? (typeof selectedOption === 'string' ? selectedOption : selectedOption.label)
+    : value;
+
+  return (
+    <div className="xp-field">
+      {label && (
+        <label htmlFor={id} className="xp-label">
+          {label}
+        </label>
+      )}
+      <div className="xp-select-wrap">
+        <button
+          ref={triggerRef}
+          id={id}
+          type="button"
+          className="xp-select xp-downward-select-btn"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span>{displayLabel}</span>
+        </button>
+        <ChevronDown size={15} className={`xp-select-arrow${open ? ' xp-select-arrow--open' : ''}`} aria-hidden="true" />
+        {open && (
+          <div
+            ref={menuRef}
+            className="xp-downward-select-menu"
+            role="listbox"
+            aria-labelledby={id}
+          >
+            {options.map((opt) => {
+              const val = typeof opt === 'string' ? opt : opt.value;
+              const lbl = typeof opt === 'string' ? opt : opt.label;
+              const active = val === value;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`xp-downward-select-option${active ? ' xp-downward-select-option--active' : ''}`}
+                  onClick={() => {
+                    onChange(val);
+                    setOpen(false);
+                  }}
+                >
+                  <span>{lbl}</span>
+                  {active && <Check size={14} />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function UserCircleIconSvg({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M15.5 10.5C15.5 8.567 13.933 7 12 7C10.067 7 8.5 8.567 8.5 10.5C8.5 12.433 10.067 14 12 14C13.933 14 15.5 12.433 15.5 10.5Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      <path d="M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      <path d="M18 20C18 16.6863 15.3137 14 12 14C8.68629 14 6 16.6863 6 20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function EditUser02IconSvg({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M14 8.5C14 5.73858 11.7614 3.5 9 3.5C6.23858 3.5 4 5.73858 4 8.5C4 11.2614 6.23858 13.5 9 13.5C11.7614 13.5 14 11.2614 14 8.5Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      <path d="M16 20.5C16 16.634 12.866 13.5 9 13.5C5.13401 13.5 2 16.634 2 20.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      <path d="M21.6887 7.93395L21.0661 7.31132C20.651 6.89623 19.978 6.89623 19.5629 7.31131L16.4211 10.564C16.151 10.8437 16 11.2173 16 11.6061V13H17.3939C17.7827 13 18.1563 12.849 18.436 12.5789L21.6887 9.43711C22.1038 9.02202 22.1038 8.34903 21.6887 7.93395Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function formatDirectoryPhone(phone) {
+  const value = String(phone ?? '').trim();
+  const compact = value.replace(/[\s()-]/g, '');
+  const singapore = /^(?:\+65|0065)(\d+)$/.exec(compact) || /^65(\d{8})$/.exec(compact);
+  const local = /^\d{8}$/.test(compact);
+  if (!singapore && !local) return { text: value, singapore: false };
+  const digits = singapore ? singapore[1] : compact;
+  const grouped = digits.replace(/(\d)(?=(?:\d{4})+$)/g, '$1 ');
+  return { text: singapore ? `+65 ${grouped}` : grouped, singapore: true };
+}
+
+function DirectoryPhone({ phone, name, onCopy }) {
+  const formatted = formatDirectoryPhone(phone);
+  return (
+    <div className="directoryContact">
+      {formatted.singapore && <img className="directoryPhoneFlag" src="/flags/sg.svg" alt="Singapore" width={18} height={12} />}
+      <span className="cellTruncateText" title={formatted.text}>{formatted.text || '—'}</span>
+      {formatted.text && (
+        <button type="button" onClick={() => onCopy(phone)} aria-label={`Copy phone for ${name}`} title="Copy phone">
+          <Copy size={15} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function statusClass(status) {
+  switch (status) {
+    case 'On Leave':
+      return 'statusOnLeave';
+    case 'Probation':
+      return 'statusProbation';
+    case 'Terminated':
+      return 'statusTerminated';
+    case 'Blocked':
+      return 'statusBlocked';
+    default:
+      return 'statusActive';
+  }
+}
+
+function highlightParts(text, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [{ text: String(text || ''), mark: false }];
+  const str = String(text || '');
+  const idx = str.toLowerCase().indexOf(q);
+  if (idx === -1) return [{ text: str, mark: false }];
+  return [
+    { text: str.slice(0, idx), mark: false },
+    { text: str.slice(idx, idx + q.length), mark: true },
+    { text: str.slice(idx + q.length), mark: false },
+  ];
+}
 
 export default function EmployeesPage() {
   const { showToast } = useAuth();
+  const navigate = useNavigate();
+  const profileOrigin = createPath(useLocation());
+
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [availableSites, setAvailableSites] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('');
-  const [siteFilter, setSiteFilter] = useState('');
-  const [selected, setSelected] = useState(null);
+  const [loadError, setLoadError] = useState('');
+
+  // Search / Filter / Sort / Pagination
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [selectedDepartment, setSelectedDepartment] = useState('all');
+  const [selectedStatus, setSelectedStatus] = useState('all');
+  const [draftDepartment, setDraftDepartment] = useState('all');
+  const [draftStatus, setDraftStatus] = useState('all');
+  const [sortKey, setSortKey] = useState('name-asc');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(7);
+
+  // Portal action menu
+  const [activeActionEmp, setActiveActionEmp] = useState(null);
+  const [actionMenuPos, setActionMenuPos] = useState(null);
+
+  // Modals & Drawers
   const [onboardOpen, setOnboardOpen] = useState(false);
+  const [onboardClosing, setOnboardClosing] = useState(false);
+  const [onboardCelebrating, setOnboardCelebrating] = useState(false);
+  const [onboardResult, setOnboardResult] = useState(null);
+  const onboardTitleRef = useRef(null);
+  const lottieContainerRef = useRef(null);
+  const [onboardConfirmed, setOnboardConfirmed] = useState(false);
+  const [onboardMorphStyle, setOnboardMorphStyle] = useState(null);
+  const onboardBtnRef = useRef(null);
   const [siteModalEmp, setSiteModalEmp] = useState(null);
   const [selectedSiteIds, setSelectedSiteIds] = useState([]);
   const [savingSites, setSavingSites] = useState(false);
@@ -25,11 +254,15 @@ export default function EmployeesPage() {
   const [loginPassword, setLoginPassword] = useState('');
   const [loginRole, setLoginRole] = useState('Employee');
   const [savingLogin, setSavingLogin] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const [form, setForm] = useState({
     firstName: '',
     lastName: '',
     email: '',
     department: '',
+    departmentId: '',
     role: '',
     phone: '',
     site: 'Headquarters',
@@ -40,6 +273,15 @@ export default function EmployeesPage() {
     tempPassword: '',
   });
   const [saving, setSaving] = useState(false);
+  const [roleDraft, setRoleDraft] = useState(null);
+  const [isCreatingRole, setIsCreatingRole] = useState(false);
+  const selectedDepartmentForOnboarding = departments.find((department) => department.id === form.departmentId);
+  const departmentRoles = selectedDepartmentForOnboarding?.jobRoles || [];
+
+  const searchWrapperRef = useRef(null);
+  const filterWrapperRef = useRef(null);
+  const sortWrapperRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   const load = async () => {
     setLoading(true);
@@ -49,46 +291,251 @@ export default function EmployeesPage() {
         api.get('/api/v1/hrms/departments').catch(() => ({ data: { departments: [] } })),
       ]);
       if (empRes.data?.success) {
-        const list = empRes.data.employees || [];
-        setEmployees(list);
+        setEmployees(empRes.data.employees || []);
         setAvailableSites(empRes.data.sites || []);
         setIsAdmin(Boolean(empRes.data.isAdmin));
-        setSelected((prev) => (prev ? list.find((e) => e.id === prev.id) || null : null));
+        setLoadError('');
+      } else {
+        setLoadError(empRes.data?.message || 'Could not load the employees.');
       }
       setDepartments(deptRes.data?.departments || []);
+    } catch (err) {
+      setLoadError(err?.response?.data?.message || 'Could not load the employees.');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return employees.filter((e) => {
-      if (deptFilter && e.department !== deptFilter) return false;
-      if (siteFilter === '__unassigned__') {
-        if ((e.assignedSites || []).length > 0) return false;
-      } else if (siteFilter) {
-        if (!(e.assignedSiteIds || []).includes(siteFilter)) return false;
-      }
-      if (!q) return true;
-      const siteNames = (e.assignedSites || []).map((s) => s.name).join(' ');
-      return [e.id, e.name, e.email, e.role, e.department, siteNames].some((f) =>
-        String(f || '').toLowerCase().includes(q)
-      );
-    });
-  }, [employees, search, deptFilter, siteFilter]);
-
-  const openSiteModal = (emp) => {
-    setSiteModalEmp(emp);
-    setSelectedSiteIds(emp.assignedSiteIds || []);
+  const openOnboardMorph = () => {
+    const rect = onboardBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const targetW = Math.min(540, window.innerWidth - 32);
+      const targetH = Math.min(620, window.innerHeight - 48);
+      const dx = rect.left + rect.width / 2 - window.innerWidth / 2;
+      const dy = rect.top + rect.height / 2 - window.innerHeight / 2;
+      const sx = Math.max(0.18, Math.min(0.6, rect.width / targetW));
+      const sy = Math.max(0.06, Math.min(0.3, rect.height / targetH));
+      setOnboardMorphStyle({
+        '--morph-dx': `${dx}px`,
+        '--morph-dy': `${dy}px`,
+        '--morph-sx': sx,
+        '--morph-sy': sy,
+      });
+    } else {
+      setOnboardMorphStyle(null);
+    }
+    setOnboardConfirmed(false);
+    setOnboardCelebrating(false);
+    setOnboardResult(null);
+    setRoleDraft(null);
+    setOnboardOpen(true);
   };
 
-  const toggleSiteSelection = (siteId) => {
-    setSelectedSiteIds((prev) =>
-      prev.includes(siteId) ? prev.filter((id) => id !== siteId) : [...prev, siteId]
-    );
+  useEffect(() => {
+    if (!onboardCelebrating || !onboardOpen || !lottieContainerRef.current) return;
+    const anim = lottie.loadAnimation({
+      container: lottieContainerRef.current,
+      renderer: 'svg',
+      loop: false,
+      autoplay: true,
+      path: '/illus-animation/success-tick-crackers.json',
+    });
+    const timer = setTimeout(() => {
+      setOnboardCelebrating(false);
+    }, 2000);
+    return () => {
+      clearTimeout(timer);
+      anim.destroy();
+    };
+  }, [onboardCelebrating, onboardOpen]);
+
+  const finishOnboardClose = useCallback(() => {
+    setOnboardOpen(false);
+    setOnboardClosing(false);
+    onboardBtnRef.current?.focus();
+  }, []);
+
+  const closeOnboard = useCallback(() => {
+    if (saving) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishOnboardClose();
+    else setOnboardClosing(true);
+  }, [saving, finishOnboardClose]);
+
+  useEffect(() => {
+    if (!onboardOpen) return;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') closeOnboard();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onboardOpen, closeOnboard]);
+
+  useEffect(() => {
+    if (onboardOpen) onboardTitleRef.current?.focus();
+  }, [onboardOpen, onboardResult, saving]);
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setFilterOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [filterOpen]);
+
+  useEffect(() => {
+    const onMouseDown = (e) => {
+      if (sortWrapperRef.current && !sortWrapperRef.current.contains(e.target)) {
+        setSortOpen(false);
+      }
+      if (
+        filterWrapperRef.current &&
+        !filterWrapperRef.current.contains(e.target) &&
+        !e.target?.closest?.('.xp-filter-backdrop')
+      ) {
+        setFilterOpen(false);
+      }
+      if (searchWrapperRef.current && !searchWrapperRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+      if (!e.target?.closest?.('.actionMenuWrapper') && !e.target?.closest?.('.xp-action-menu-portal')) {
+        setActiveActionEmp(null);
+      }
+    };
+    const onScrollOrResize = () => setActiveActionEmp(null);
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, []);
+
+  const departmentOptions = useMemo(() => {
+    const names = departments.length > 0
+      ? departments.map((d) => d.name).filter(Boolean)
+      : [...new Set(employees.map((e) => e.department).filter((d) => d && d !== 'Unassigned'))];
+    return [{ id: 'all', label: 'All Departments' }, ...names.map((name) => ({ id: name, label: name }))];
+  }, [departments, employees]);
+
+  const hasActiveFilters = selectedDepartment !== 'all' || selectedStatus !== 'all';
+
+  const matchesSearch = (e, q) =>
+    [e.id, e.email, e.name].some((v) => String(v || '').toLowerCase().includes(q));
+
+  const searchSuggestions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return employees.filter((e) => matchesSearch(e, q)).slice(0, 6);
+  }, [employees, searchQuery]);
+
+  const displayedEmployees = useMemo(() => {
+    let result = [...employees];
+    const q = searchQuery.trim().toLowerCase();
+    if (q) result = result.filter((e) => matchesSearch(e, q));
+    if (selectedDepartment !== 'all') result = result.filter((e) => e.department === selectedDepartment);
+    if (selectedStatus !== 'all') result = result.filter((e) => e.status === selectedStatus);
+
+    const time = (e) => new Date(e.joinedDate || 0).getTime();
+    switch (sortKey) {
+      case 'name-desc':
+        result.sort((a, b) => String(b.name || '').localeCompare(String(a.name || '')));
+        break;
+      case 'email-asc':
+        result.sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
+        break;
+      case 'email-desc':
+        result.sort((a, b) => String(b.email || '').localeCompare(String(a.email || '')));
+        break;
+      case 'date-desc':
+        result.sort((a, b) => time(b) - time(a));
+        break;
+      case 'date-asc':
+        result.sort((a, b) => time(a) - time(b));
+        break;
+      default:
+        result.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    }
+    return result;
+  }, [employees, searchQuery, selectedDepartment, selectedStatus, sortKey]);
+
+  const totalEmployees = displayedEmployees.length;
+  const totalPages = Math.max(1, Math.ceil(totalEmployees / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalEmployees);
+  const paginatedEmployees = displayedEmployees.slice(startIndex, endIndex);
+
+  const pageNumbers = useMemo(() => {
+    const pages = Array.from(new Set([1, 2, 3, safePage - 1, safePage, safePage + 1, totalPages]))
+      .filter((v) => v >= 1 && v <= totalPages)
+      .sort((a, b) => a - b);
+    return pages.flatMap((v, idx) => (idx && v - pages[idx - 1] > 1 ? [null, v] : [v]));
+  }, [safePage, totalPages]);
+
+  const organizationMetrics = useMemo(() => {
+    const active = employees.filter((e) => e.status === 'Active' || e.status === 'Probation').length;
+    const onLeave = employees.filter((e) => e.status === 'On Leave').length;
+    return [
+      { label: 'Active & probation', value: active, icon: 'UserGroup03Icon' },
+      { label: 'On leave', value: onLeave, icon: 'Calendar01Icon' },
+      { label: 'Inactive / other', value: employees.length - active - onLeave, icon: 'UserMinus01Icon' },
+    ];
+  }, [employees]);
+
+  const suggestionSub = (emp) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (String(emp.email || '').toLowerCase().includes(q)) return { text: emp.email, highlight: true };
+    if (String(emp.id || '').toLowerCase().includes(q)) return { text: emp.id, highlight: true };
+    return { text: emp.role || 'Team Member', highlight: false };
+  };
+
+  const copyContact = async (value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast('Contact copied.', 'success');
+    } catch {
+      showToast('Unable to copy contact.', 'error');
+    }
+  };
+
+  const toggleActionMenu = (e, emp) => {
+    e.stopPropagation();
+    if (activeActionEmp?.id === emp.id) {
+      setActiveActionEmp(null);
+      setActionMenuPos(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    setActionMenuPos({
+      top: rect.bottom + 6,
+      right: Math.max(8, window.innerWidth - rect.right),
+    });
+    setActiveActionEmp(emp);
+  };
+
+  const changeStatus = async (emp, status) => {
+    setActiveActionEmp(null);
+    try {
+      const res = await api.put(`/api/v1/hrms/employees/${encodeURIComponent(emp.id)}/status`, { status });
+      if (!res.data?.success) return showToast(res.data?.message || 'Failed to update status.', 'error');
+      setEmployees((prev) => prev.map((item) => (item.id === emp.id ? { ...item, status } : item)));
+      showToast(`${emp.name} marked as ${status}.`, 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to update status.', 'error');
+    }
+  };
+
+  const openSiteModal = (emp) => {
+    setActiveActionEmp(null);
+    setSiteModalEmp(emp);
+    setSelectedSiteIds(emp.assignedSiteIds || []);
   };
 
   const handleSaveSites = async (e) => {
@@ -96,9 +543,7 @@ export default function EmployeesPage() {
     if (!siteModalEmp) return;
     setSavingSites(true);
     try {
-      const res = await api.put(`/api/v1/hrms/employees/${siteModalEmp.id}/sites`, {
-        siteIds: selectedSiteIds,
-      });
+      const res = await api.put(`/api/v1/hrms/employees/${siteModalEmp.id}/sites`, { siteIds: selectedSiteIds });
       if (!res.data?.success) return showToast(res.data?.message || 'Failed to update sites.', 'error');
       showToast(`Updated working site(s) for ${siteModalEmp.name}.`, 'success');
       setSiteModalEmp(null);
@@ -107,45 +552,6 @@ export default function EmployeesPage() {
       showToast(err?.response?.data?.message || 'Failed to update sites.', 'error');
     } finally {
       setSavingSites(false);
-    }
-  };
-
-  const handleOnboard = async (e) => {
-    e.preventDefault();
-    if (form.createLogin && form.tempPassword && form.tempPassword.length < 8) {
-      return showToast('Password must be at least 8 characters.', 'error');
-    }
-    setSaving(true);
-    try {
-      const res = await api.post('/api/v1/hrms/employees', form);
-      if (!res.data?.success) return showToast(res.data?.message || 'Failed to onboard employee.', 'error');
-      const emp = res.data.employee;
-      if (form.siteIds?.length > 0) {
-        await api.put(`/api/v1/hrms/employees/${emp.id}/sites`, { siteIds: form.siteIds }).catch(() => {});
-      }
-      if (form.createLogin) {
-        const prov = await api.post('/api/v1/hrms/lifecycle/accounts/provision', {
-          employeeId: emp.id,
-          email: emp.email,
-          tempPassword: form.tempPassword || undefined,
-          role: 'Employee',
-        });
-        if (prov.data?.success) {
-          const shown = prov.data.devTemporaryPassword ? ` (Temp password: ${prov.data.devTemporaryPassword})` : '';
-          showToast(`${emp.name} onboarded with login enabled!${shown}`, 'success');
-        } else {
-          showToast(`${emp.name} created, but login setup failed: ${prov.data?.message || ''}`, 'warning');
-        }
-      } else {
-        showToast(`${emp.name} onboarded as ${emp.id}.`, 'success');
-      }
-      setOnboardOpen(false);
-      setForm({ firstName: '', lastName: '', email: '', department: '', role: '', phone: '', site: 'Headquarters', siteIds: [], status: 'Active', joinedDate: new Date().toISOString().slice(0, 10), createLogin: true, tempPassword: '' });
-      load();
-    } catch (err) {
-      showToast(err?.response?.data?.message || 'Failed to onboard employee.', 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -178,253 +584,680 @@ export default function EmployeesPage() {
     }
   };
 
-  const handleDelete = async (emp) => {
-    if (!window.confirm(`Remove ${emp.name} (${emp.id}) from the roster?`)) return;
-    const res = await api.delete(`/api/v1/hrms/employees/${emp.id}`);
-    if (!res.data?.success) return showToast(res.data?.message || 'Delete failed.', 'error');
-    showToast('Employee removed.', 'success');
-    setSelected(null);
-    load();
+  async function createDepartmentRole() {
+    const title = roleDraft?.trim();
+    const departmentId = selectedDepartmentForOnboarding?.id;
+    if (!title || !departmentId || isCreatingRole) return;
+    setIsCreatingRole(true);
+    try {
+      const { data } = await api.post(`/api/v1/hrms/departments/${departmentId}/job-roles`, { title });
+      if (!data?.success || !data.role) {
+        showToast(data?.message || 'Could not create the job role.', 'error');
+        return;
+      }
+      const { role } = data;
+      setDepartments((current) => current.map((department) => {
+        if (department.id !== departmentId || department.jobRoles?.some((item) => item.id === role.id)) return department;
+        return { ...department, jobRoles: [...(department.jobRoles || []), role].sort((a, b) => a.title.localeCompare(b.title)) };
+      }));
+      setForm((current) => current.departmentId === departmentId ? { ...current, role: role.title } : current);
+      setRoleDraft(null);
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Could not create the job role.', 'error');
+    } finally {
+      setIsCreatingRole(false);
+    }
+  }
+
+  const handleOnboard = async (e) => {
+    e.preventDefault();
+    if (saving || roleDraft !== null || isCreatingRole) return;
+    if (!departmentRoles.some((role) => role.title === form.role)) {
+      showToast('Choose a department and one of its job roles.', 'error');
+      return;
+    }
+    if (form.createLogin && form.tempPassword && form.tempPassword.length < 8) {
+      return showToast('Password must be at least 8 characters.', 'error');
+    }
+    setSaving(true);
+    try {
+      const res = await api.post('/api/v1/hrms/employees', form);
+      if (!res.data?.success) return showToast(res.data?.message || 'Failed to onboard employee.', 'error');
+      const emp = res.data.employee;
+      let siteWarning = false;
+      if (form.siteIds?.length > 0) {
+        const sites = await api.put(`/api/v1/hrms/employees/${emp.id}/sites`, { siteIds: form.siteIds }).catch(() => null);
+        siteWarning = !sites?.data?.success;
+      }
+      let loginEnabled = false;
+      let loginWarning = '';
+      let temporaryPassword = '';
+      if (form.createLogin) {
+        try {
+          const prov = await api.post('/api/v1/hrms/lifecycle/accounts/provision', {
+            employeeId: emp.id,
+            email: emp.email,
+            tempPassword: form.tempPassword || undefined,
+            role: 'Employee',
+          });
+          loginEnabled = Boolean(prov.data?.success);
+          temporaryPassword = loginEnabled ? prov.data.devTemporaryPassword || '' : '';
+          if (!loginEnabled) loginWarning = prov.data?.message || 'Login setup could not be completed.';
+        } catch (error) {
+          loginWarning = error.response?.data?.message || 'Login setup could not be completed.';
+        }
+      }
+      setOnboardResult({ name: emp.name, loginEnabled, loginWarning, temporaryPassword, siteWarning });
+      setOnboardCelebrating(true);
+      setOnboardConfirmed(false);
+      setForm({
+        firstName: '',
+        lastName: '',
+        email: '',
+        department: '',
+        departmentId: '',
+        role: '',
+        phone: '',
+        site: 'Headquarters',
+        siteIds: [],
+        status: 'Active',
+        joinedDate: new Date().toISOString().slice(0, 10),
+        createLogin: true,
+        tempPassword: '',
+      });
+      load();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to onboard employee.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleExport = () => {
-    exportToExcel({
-      sheetName: 'Employees',
-      fileName: 'employees_roster.xlsx',
-      columns: [
-        { header: 'ID', key: 'id', width: 14 },
-        { header: 'Name', key: 'name', width: 24 },
-        { header: 'Email', key: 'email', width: 28 },
-        { header: 'Department', key: 'department', width: 20 },
-        { header: 'Role', key: 'role', width: 22 },
-        { header: 'Site', key: 'siteDisplay', width: 24 },
-        { header: 'Status', key: 'status', width: 14 },
-        { header: 'Joined Date', key: 'joinedDate', width: 16 },
-      ],
-      rows: filtered.map((e) => ({
-        ...e,
-        siteDisplay: (e.assignedSites || []).map((s) => s.name).join(', ') || 'Unassigned',
-      })),
-    });
+  const confirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      const res = await api.delete(`/api/v1/hrms/employees/${encodeURIComponent(deleteTarget.id)}`);
+      if (!res.data?.success) return showToast(res.data?.message || 'Delete failed.', 'error');
+      setEmployees((prev) => prev.filter((e) => e.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      showToast('Employee removed.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to delete employee.', 'error');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
-    <div>
-      <div className="xp-page-head">
-        <div>
-          <h1>Employees</h1>
-          <p>{employees.length} team member(s) in your organization roster.</p>
+    <div className="xp-employees-page">
+      <section className="employeeOverview" aria-labelledby="workforce-overview-title" aria-busy={loading}>
+        <div className="employeeOverviewLead">
+          <h2 id="workforce-overview-title">Workforce overview</h2>
+          <p className="employeeHeadcount">
+            <strong>{loading ? '—' : employees.length.toLocaleString()}</strong>
+            <span>Total employees</span>
+          </p>
+          <Link className="employeeDepartmentsLink" to="/dashboard/departments">
+            {loading ? 'View departments' : `${departments.length.toLocaleString()} ${departments.length === 1 ? 'department' : 'departments'}`}
+            <ChevronRight size={15} aria-hidden="true" />
+          </Link>
         </div>
-        <div className="xp-row">
-          <Button variant="secondary" size="sm" onClick={handleExport}>
-            <Download size={15} /> Export Excel
-          </Button>
-          {isAdmin && (
-            <>
-              <Link to="/dashboard/employees/onboard" className="xp-btn xp-btn--primary xp-btn--sm">
-                <Plus size={15} /> Guided Onboarding (SG)
-              </Link>
-              <Button variant="secondary" size="sm" onClick={() => setOnboardOpen(true)}>
-                Quick Add
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
+        <dl className="organizationMetrics">
+          {organizationMetrics.map((metric) => (
+            <div key={metric.label} className="statCard">
+              <dt>
+                <span className="statIcon" aria-hidden="true"
+                  style={{ '--stat-icon': `url(/xentra-people-logo/${metric.icon}.svg)` }} />
+                {metric.label}
+              </dt>
+              <dd>
+                <strong>{loading ? '—' : metric.value.toLocaleString()}</strong>
+                {!loading && employees.length > 0 && (
+                  <span>{Math.round(metric.value * 100 / employees.length)}% of workforce</span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
-      <div className="xp-toolbar">
-        <div style={{ flex: 1, maxWidth: 340 }}>
-          <Input placeholder="Search by name, ID, email..." icon={Search} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <select className="xp-select" style={{ width: 200 }} value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
-          <option value="">All Departments</option>
-          {departments.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
-        </select>
-        <select className="xp-select" style={{ width: 200 }} value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)}>
-          <option value="">All Sites</option>
-          <option value="__unassigned__">Unassigned Site</option>
-          {availableSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </div>
+      {/* Directory Panel */}
+      <section className="directoryPanel" aria-labelledby="employee-directory-title">
+        <div className="controlsRow">
+          <div className="controlsLeftGroup">
+            <h2 id="employee-directory-title" className="directoryTitle">Employee directory</h2>
 
-      <div className="xp-table-wrap">
-        {loading ? (
-          <div style={{ padding: 40, textAlign: 'center' }}><div className="xp-spinner" style={{ margin: '0 auto' }} /></div>
-        ) : filtered.length === 0 ? (
-          <EmptyState icon={Users} title="No employees found" description="Try adjusting your filters or onboard your first employee." />
-        ) : (
-          <table className="xp-table">
-            <thead>
-              <tr>
-                <th>Employee</th>
-                <th>ID</th>
-                <th>Department</th>
-                <th>Role</th>
-                <th>Site</th>
-                <th>Status</th>
-                <th>Login</th>
-                <th>Joined</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((emp) => (
-                <tr key={emp.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(emp)}>
-                  <td>
-                    <div className="xp-row">
-                      <Avatar name={emp.name} src={emp.avatar} size={34} />
-                      <div>
-                        <strong style={{ display: 'block', color: '#0f172a' }}>{emp.name}</strong>
-                        <span className="xp-muted" style={{ fontSize: 12 }}>{emp.email}</span>
+            {/* Search with suggestions */}
+          <div ref={searchWrapperRef} className="searchWrapper">
+            <Search size={15} className="searchIcon" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+                setSearchFocused(true);
+              }}
+              onFocus={() => setSearchFocused(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  setSearchFocused(false);
+                  searchInputRef.current?.blur();
+                }
+              }}
+              placeholder="Search employees"
+              className={`searchInput${searchFocused ? ' searchInputFocused' : ''}`}
+              aria-label="Search Employees"
+              autoComplete="off"
+            />
+            {searchQuery.trim().length > 0 && (
+              <button
+                type="button"
+                className="searchClearBtn"
+                onClick={() => {
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="Clear search"
+                title="Clear search"
+              >
+                <X size={12} />
+              </button>
+            )}
+
+            {searchFocused && searchQuery.trim().length > 0 && searchSuggestions.length > 0 && (
+              <div className="searchDropdown" role="listbox" aria-label="Search suggestions">
+                {searchSuggestions.map((emp, idx) => {
+                  const sub = suggestionSub(emp);
+                  return (
+                    <div
+                      key={emp.id}
+                      className={`searchDropdownRow${idx > 0 ? ' searchDropdownRowDivider' : ''}`}
+                      onMouseDown={(e) => {
+                        if (e.target?.closest('.searchDropdownActions')) return;
+                        e.preventDefault();
+                        setSearchQuery(emp.name);
+                        setSearchFocused(false);
+                        navigate(`/dashboard/employees/${emp.id}`);
+                      }}
+                      role="option"
+                      aria-selected="false"
+                    >
+                      <AvatarRing src={emp.avatar} alt={emp.name} size={40} stroke={2} gap={2} completion={emp.profileCompletion} />
+                      <div className="searchDropdownMeta">
+                        <span className="searchDropdownName">
+                          {highlightParts(emp.name, searchQuery).map((p, i) =>
+                            p.mark ? <mark key={i} className="highlight">{p.text}</mark> : <span key={i}>{p.text}</span>
+                          )}
+                        </span>
+                        <span className="searchDropdownSub">
+                          {sub.highlight
+                            ? highlightParts(sub.text, searchQuery).map((p, i) =>
+                                p.mark ? <mark key={i} className="highlight">{p.text}</mark> : <span key={i}>{p.text}</span>
+                              )
+                            : sub.text}
+                        </span>
                       </div>
-                    </div>
-                  </td>
-                  <td><Badge tone="neutral">{emp.id}</Badge></td>
-                  <td>{emp.department || 'Unassigned'}</td>
-                  <td>{emp.role || '—'}</td>
-                  <td onClick={(e) => e.stopPropagation()}>
-                    {(emp.assignedSites || []).length > 0 ? (
-                      <div className="xp-row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                        <Badge tone="primary">
-                          <MapPin size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
-                          {emp.assignedSites[0].name}
-                        </Badge>
-                        {emp.assignedSites.length > 1 && (
-                          <Badge tone="neutral">+{emp.assignedSites.length - 1}</Badge>
+                      <div className="searchDropdownActions">
+                        {emp.email && (
+                          <button
+                            type="button"
+                            className="searchActionBtn"
+                            title={`Email ${emp.name}`}
+                            aria-label={`Email ${emp.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              window.location.href = `mailto:${emp.email}`;
+                            }}
+                          >
+                            <Mail size={17} />
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="searchActionBtn"
+                            title="Setup Profile"
+                            aria-label={`Setup Profile for ${emp.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/dashboard/employees/${emp.id}/edit/personal`, { state: { profileOrigin } });
+                            }}
+                          >
+                            <UserCheck size={17} />
+                          </button>
                         )}
                       </div>
-                    ) : isAdmin ? (
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          </div>
+
+          {/* Directory filters and sorting */}
+          <div className="controlsRightGroup">
+            <div className="rightControls">
+            <div ref={filterWrapperRef} className="controlWrapper">
+              <button
+                type="button"
+                id="filter-btn"
+                className={`iconBtn${filterOpen ? ' iconBtnOpen' : ''}${hasActiveFilters ? ' iconBtnHasBadge' : ''}`}
+                onClick={() => {
+                  setDraftDepartment(selectedDepartment);
+                  setDraftStatus(selectedStatus);
+                  setFilterOpen((v) => !v);
+                  setSortOpen(false);
+                }}
+                aria-label="Filter employees"
+                title="Filter employees"
+              >
+                <SlidersHorizontal size={16} aria-hidden="true" />
+              </button>
+
+              {filterOpen && createPortal(
+                <div
+                  className="xp-filter-backdrop"
+                  onMouseDown={(e) => {
+                    if (e.target === e.currentTarget) setFilterOpen(false);
+                  }}
+                >
+                  <aside className="xp-filter-panel" role="dialog" aria-modal="true" aria-label="Filter employees">
+                    <div className="xp-filter-panel-header">
+                      <div>
+                        <h3 className="xp-filter-panel-title">Filter employees</h3>
+                        <p className="xp-filter-panel-sub">Narrow down the employee directory.</p>
+                      </div>
                       <button
                         type="button"
-                        className="xp-btn xp-btn--ghost xp-btn--sm"
-                        style={{ padding: '2px 8px', fontSize: 12, color: '#64748b' }}
-                        onClick={() => openSiteModal(emp)}
+                        className="xp-morph-close"
+                        onClick={() => setFilterOpen(false)}
+                        aria-label="Close filter panel"
                       >
-                        <MapPin size={12} /> Assign site
+                        <X size={18} />
                       </button>
-                    ) : (
-                      <Badge tone="neutral">Unassigned</Badge>
-                    )}
-                  </td>
-                  <td>
-                    <Badge tone={emp.status === 'Active' ? 'success' : emp.status === 'Probation' ? 'warning' : 'danger'}>
-                      {emp.status}
-                    </Badge>
-                  </td>
-                  <td>
-                    {emp.loginBlocked ? (
-                      <Badge tone="danger">Blocked</Badge>
-                    ) : emp.hasLogin ? (
-                      <Badge tone="primary">Enabled</Badge>
-                    ) : (
-                      <Badge tone="neutral">No Login</Badge>
-                    )}
-                  </td>
-                  <td>{emp.joinedDate || '—'}</td>
-                  <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                    <div className="xp-row" style={{ justifyContent: 'flex-end', gap: 4 }}>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          className="xp-icon-btn"
-                          style={{ color: '#059669' }}
-                          onClick={() => openSiteModal(emp)}
-                          title="Assign working site"
-                        >
-                          <MapPin size={15} />
-                        </button>
-                      )}
-                      {isAdmin && !emp.isAdminRow && (
-                        <button
-                          type="button"
-                          className="xp-icon-btn"
-                          style={{ color: '#007aff' }}
-                          onClick={() => { setLoginModalEmp(emp); setLoginPassword(''); setLoginRole(emp.loginRole || 'Employee'); }}
-                          title={emp.hasLogin ? 'Reset Login Password' : 'Create Login Password'}
-                        >
-                          <KeyRound size={15} />
-                        </button>
-                      )}
-                      <Link to={`/dashboard/employees/${emp.id}/edit/personal`} className="xp-icon-btn" title="Edit">
-                        <Edit3 size={15} />
-                      </Link>
-                      {isAdmin && !emp.isAdminRow && (
-                        <button type="button" className="xp-icon-btn" style={{ color: '#dc2626' }} onClick={() => handleDelete(emp)} title="Delete">
-                          <Trash2 size={15} />
-                        </button>
-                      )}
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
 
-      {/* Employee Detail Drawer */}
-      <Drawer open={Boolean(selected)} onClose={() => setSelected(null)} title={selected?.name || ''} subtitle={`${selected?.id || ''} · ${selected?.role || ''}`}>
-        {selected && (
-          <div className="xp-stack">
-            <div className="xp-row" style={{ gap: 14 }}>
-              <Avatar name={selected.name} src={selected.avatar} size={58} />
-              <div>
-                <h3 style={{ margin: 0 }}>{selected.name}</h3>
-                <p className="xp-muted" style={{ margin: '2px 0' }}>{selected.email}</p>
-                <Badge tone={selected.status === 'Active' ? 'success' : 'warning'}>{selected.status}</Badge>
-              </div>
-            </div>
-            <div className="xp-card xp-stack" style={{ gap: 10 }}>
-              <div className="xp-row-between"><span className="xp-muted">Department</span><strong>{selected.department || 'Unassigned'}</strong></div>
-              <div className="xp-row-between"><span className="xp-muted">Phone</span><strong>{selected.phone || '—'}</strong></div>
-              <div className="xp-row-between"><span className="xp-muted">Joined Date</span><strong>{selected.joinedDate || '—'}</strong></div>
-              <div className="xp-row-between"><span className="xp-muted">Nationality</span><strong>{selected.nationality || '—'}</strong></div>
-            </div>
-            <div className="xp-card xp-stack" style={{ gap: 10 }}>
-              <div className="xp-row-between">
-                <strong style={{ fontSize: 13 }}>Working Site(s)</strong>
-                {isAdmin && (
-                  <Button variant="secondary" size="sm" onClick={() => openSiteModal(selected)}>
-                    <MapPin size={13} /> {(selected.assignedSites || []).length > 0 ? 'Change' : 'Assign'}
-                  </Button>
-                )}
-              </div>
-              {(selected.assignedSites || []).length > 0 ? (
-                <div className="xp-stack" style={{ gap: 6 }}>
-                  {selected.assignedSites.map((s) => (
-                    <div key={s.id} className="xp-row-between" style={{ padding: '6px 10px', background: '#f8fafc', borderRadius: 8 }}>
-                      <div className="xp-row" style={{ gap: 6 }}>
-                        <MapPin size={14} color="#007aff" />
-                        <span style={{ fontWeight: 500, fontSize: 13 }}>{s.name}</span>
+                    <div className="xp-filter-panel-body">
+                      <div className="xp-filter-group">
+                        <div className="xp-filter-group-title">Department</div>
+                        <div className="xp-filter-list">
+                          {departmentOptions.map((dept) => (
+                            <button
+                              key={dept.id}
+                              type="button"
+                              className={`xp-filter-option${draftDepartment === dept.id ? ' is-active' : ''}`}
+                              onClick={() => setDraftDepartment(dept.id)}
+                            >
+                              <span>{dept.label}</span>
+                              {draftDepartment === dept.id && <Check size={15} />}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <Badge tone={s.mode === 'MANUAL' ? 'neutral' : 'primary'}>
-                        {s.mode} · {s.radiusM}m
-                      </Badge>
+
+                      <div className="xp-filter-group">
+                        <div className="xp-filter-group-title">Status</div>
+                        <div className="xp-filter-list">
+                          {STATUS_OPTIONS.map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              className={`xp-filter-option${draftStatus === st.id ? ' is-active' : ''}`}
+                              onClick={() => setDraftStatus(st.id)}
+                            >
+                              <span>{st.label}</span>
+                              {draftStatus === st.id && <Check size={15} />}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
+
+                    <div className="xp-filter-panel-footer">
+                      <Button
+                        variant="secondary"
+                        className="xp-morph-pill-btn"
+                        disabled={draftDepartment === 'all' && draftStatus === 'all'}
+                        onClick={() => {
+                          setDraftDepartment('all');
+                          setDraftStatus('all');
+                        }}
+                      >
+                        Reset
+                      </Button>
+                      <Button
+                        className="xp-morph-pill-btn"
+                        onClick={() => {
+                          setSelectedDepartment(draftDepartment);
+                          setSelectedStatus(draftStatus);
+                          setCurrentPage(1);
+                          setFilterOpen(false);
+                        }}
+                      >
+                        Apply Filter
+                      </Button>
+                    </div>
+                  </aside>
+                </div>,
+                document.body
+              )}
+            </div>
+
+            <div ref={sortWrapperRef} className="controlWrapper">
+              <button
+                type="button"
+                id="sort-btn"
+                className={`iconBtn${sortOpen ? ' iconBtnOpen' : ''}`}
+                onClick={() => {
+                  setSortOpen((v) => !v);
+                  setFilterOpen(false);
+                }}
+                aria-label="Sort employees"
+                title="Sort employees"
+              >
+                <ArrowUpDown size={16} aria-hidden="true" />
+              </button>
+
+              {sortOpen && (
+                <div className="sortDropdown" role="listbox" aria-labelledby="sort-btn">
+                  <div className="sortDropdownHeader">Sort by</div>
+                  {SORT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="option"
+                      aria-selected={sortKey === opt.id}
+                      className={`sortDropdownItem${sortKey === opt.id ? ' sortDropdownItemActive' : ''}`}
+                      onClick={() => {
+                        setSortKey(opt.id);
+                        setSortOpen(false);
+                        setCurrentPage(1);
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      {sortKey === opt.id && <Check size={13} />}
+                    </button>
                   ))}
                 </div>
-              ) : (
-                <span className="xp-muted" style={{ fontSize: 13 }}>
-                  No attendance site assigned yet.
-                </span>
-              )}
-            </div>
-            <div className="xp-row" style={{ flexWrap: 'wrap' }}>
-              <Link to={`/dashboard/employees/${selected.id}/edit/personal`} className="xp-btn xp-btn--primary" style={{ flex: 1 }}>
-                Edit Full Profile
-              </Link>
-              {isAdmin && !selected.isAdminRow && (
-                <Button variant="secondary" onClick={() => { setLoginModalEmp(selected); setLoginPassword(''); setLoginRole(selected.loginRole || 'Employee'); }}>
-                  <KeyRound size={15} /> {selected.hasLogin ? 'Reset Password' : 'Create Password'}
-                </Button>
-              )}
-              {isAdmin && !selected.isAdminRow && (
-                <Button variant="danger" onClick={() => handleDelete(selected)}>Remove</Button>
               )}
             </div>
           </div>
+
+          {isAdmin && (
+            <button ref={onboardBtnRef} type="button" className="onboardBtn" onClick={openOnboardMorph}>
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+              <span>Onboard Employee</span>
+            </button>
+          )}
+          </div>
+        </div>
+
+        <div className="contentAreaWrapper">
+          <div className="tableContainer">
+            <div className="tableHeader">
+              <div>Employee</div>
+              <div>Employee ID</div>
+              <div>Department</div>
+              <div>Email</div>
+              <div>Phone number</div>
+              <div>Status</div>
+              <div className="actionsHeaderCell">Actions</div>
+            </div>
+
+            {paginatedEmployees.length > 0 ? (
+              paginatedEmployees.map((emp) => (
+                <div key={emp.id} className="tableRow">
+                  <div
+                    className="employeeCell"
+                    onClick={() => navigate(`/dashboard/employees/${emp.id}`)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/dashboard/employees/${emp.id}`); }}
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`Open the profile of ${emp.name}`}
+                  >
+                    <AvatarRing src={emp.avatar} alt={emp.name} size={48} stroke={2.5} gap={2} completion={emp.profileCompletion} />
+                    <div className="employeeIdentity">
+                      <span className="employeeName" title={emp.name}>{emp.name}</span>
+                      <span className="employeeRoleText" title={emp.role || '—'}>{emp.role || '—'}</span>
+                    </div>
+                  </div>
+
+                  <div className="directoryContact">
+                    <span className="cellTruncateText" title={emp.employeeId || emp.id}>{emp.employeeId || emp.id || '—'}</span>
+                    {(emp.employeeId || emp.id) && (
+                      <button
+                        type="button"
+                        onClick={() => copyContact(emp.employeeId || emp.id)}
+                        aria-label={`Copy employee ID for ${emp.name}`}
+                        title="Copy employee ID"
+                      >
+                        <Copy size={15} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="tableTextCell"><span className="cellTruncateText">{emp.department || 'Unassigned'}</span></div>
+
+                  <div className="directoryContact">
+                    <span className="cellTruncateText" title={emp.email}>{emp.email || '—'}</span>
+                    {emp.email && (
+                      <button type="button" onClick={() => copyContact(emp.email)} aria-label={`Copy email for ${emp.name}`} title="Copy email">
+                        <Copy size={15} />
+                      </button>
+                    )}
+                  </div>
+
+                  <DirectoryPhone phone={emp.phone} name={emp.name} onCopy={copyContact} />
+
+                  <div className="statusCell">
+                    <span className={`statusBadge ${statusClass(emp.status)}`}>{emp.status}</span>
+                  </div>
+
+                  <div className="actionsCell">
+                    <button
+                      type="button"
+                      className="directoryActionBtn"
+                      onClick={() => navigate(`/dashboard/employees/${emp.id}`)}
+                      title={`View ${emp.name}`}
+                      aria-label={`View ${emp.name}`}
+                    >
+                      <UserCircleIconSvg size={18} />
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="directoryActionBtn"
+                        onClick={() => navigate(`/dashboard/employees/${emp.id}/edit/personal`, { state: { profileOrigin } })}
+                        title="Setup Profile"
+                        aria-label={`Setup Profile for ${emp.name}`}
+                      >
+                        <EditUser02IconSvg size={18} />
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <div className="actionMenuWrapper">
+                        <button
+                          type="button"
+                          className={`rowActionBtn${activeActionEmp?.id === emp.id ? ' rowActionBtnActive' : ''}`}
+                          onClick={(e) => toggleActionMenu(e, emp)}
+                          title="More options"
+                          aria-label={`More options for ${emp.name}`}
+                          aria-expanded={activeActionEmp?.id === emp.id}
+                        >
+                          <MoreVertical size={16} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="emptyState">
+                <div className="emptyIconWrap"><User size={24} /></div>
+                {loading ? (
+                  <h3 className="emptyTitle">Loading Employees…</h3>
+                ) : loadError ? (
+                  <>
+                    <h3 className="emptyTitle">Could not load employees</h3>
+                    <p className="emptyDesc">{loadError}</p>
+                  </>
+                ) : searchQuery.trim() ? (
+                  <>
+                    <h3 className="emptyTitle">No matching employees</h3>
+                    <p className="emptyDesc">Nothing matches &ldquo;{searchQuery.trim()}&rdquo;. Try a different name, e-mail or employee ID.</p>
+                  </>
+                ) : hasActiveFilters ? (
+                  <>
+                    <h3 className="emptyTitle">No Employees Found</h3>
+                    <p className="emptyDesc">No employee matches the current filters.</p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="emptyTitle">No Employees Found</h3>
+                    <p className="emptyDesc">There are currently no employee profiles in this organization.</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {totalEmployees > 7 && (
+          <div className="tableFooter">
+            <div className="footerInfo">
+              <span className="footerCountText">
+                Showing <strong className="footerCountBold">{startIndex + 1}–{endIndex}</strong> of{' '}
+                <strong className="footerCountBold">{totalEmployees}</strong>{' '}
+                {totalEmployees === 1 ? 'employee' : 'employees'}
+              </span>
+              <div className="pageSizeSelector">
+                <span className="pageSizeLabel">Rows per page:</span>
+                <select
+                  className="pageSizeSelect"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Rows per page"
+                >
+                  <option value={7}>7</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="paginationControls">
+                <button
+                  type="button"
+                  className="pageNavBtn"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage === 1}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <div className="pageNumbersGroup">
+                  {pageNumbers.map((num, idx) =>
+                    num === null ? (
+                      <span key={`gap-${idx}`} aria-hidden="true">…</span>
+                    ) : (
+                      <button
+                        key={num}
+                        type="button"
+                        className={`pageNumberBtn${num === safePage ? ' pageNumberBtnActive' : ''}`}
+                        onClick={() => setCurrentPage(num)}
+                        aria-label={`Page ${num}`}
+                        aria-current={num === safePage ? 'page' : undefined}
+                      >
+                        {num}
+                      </button>
+                    )
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="pageNavBtn"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage === totalPages}
+                  aria-label="Next page"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </div>
         )}
-      </Drawer>
+      </section>
+
+      {/* Portal Row Action Menu */}
+      {activeActionEmp && actionMenuPos && createPortal(
+        <div
+          className="xp-action-menu-portal"
+          style={{ top: actionMenuPos.top, right: actionMenuPos.right }}
+          role="menu"
+        >
+          <button type="button" role="menuitem" className="actionMenuItem" onClick={() => openSiteModal(activeActionEmp)}>
+            <MapPin size={15} />
+            <span>Assign Working Site</span>
+          </button>
+          {!activeActionEmp.isAdminRow && (
+            <button
+              type="button"
+              role="menuitem"
+              className="actionMenuItem"
+              onClick={() => {
+                setLoginModalEmp(activeActionEmp);
+                setLoginPassword('');
+                setLoginRole(activeActionEmp.loginRole || 'Employee');
+                setActiveActionEmp(null);
+              }}
+            >
+              <KeyRound size={15} />
+              <span>{activeActionEmp.hasLogin ? 'Reset Password' : 'Create Password'}</span>
+            </button>
+          )}
+          <div className="actionMenuDivider" />
+          <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Terminated')}>
+            <UserMinus size={15} />
+            <span>Terminate</span>
+          </button>
+          <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Blocked')}>
+            <UserX size={15} />
+            <span>Block</span>
+          </button>
+          {!activeActionEmp.isAdminRow && (
+            <>
+              <div className="actionMenuDivider" />
+              <button
+                type="button"
+                role="menuitem"
+                className="actionMenuItem actionMenuItemDanger"
+                onClick={() => {
+                  const target = activeActionEmp;
+                  setActiveActionEmp(null);
+                  if (target.id === 'EMP-001') {
+                    showToast('The primary Company Administrator cannot be deleted.', 'error');
+                    return;
+                  }
+                  setDeleteTarget(target);
+                }}
+              >
+                <Trash2 size={15} />
+                <span>Delete Employee</span>
+              </button>
+            </>
+          )}
+        </div>,
+        document.body
+      )}
 
       {/* Assign Working Site(s) Modal */}
       <Modal
@@ -446,14 +1279,17 @@ export default function EmployeesPage() {
               {availableSites.map((s) => (
                 <label
                   key={s.id}
-                  className="xp-row-between"
-                  style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #e5e7eb', cursor: 'pointer' }}
+                  className="xp-row-between xp-selection-card"
                 >
                   <div className="xp-row" style={{ gap: 10 }}>
                     <input
                       type="checkbox"
                       checked={selectedSiteIds.includes(s.id)}
-                      onChange={() => toggleSiteSelection(s.id)}
+                      onChange={() =>
+                        setSelectedSiteIds((prev) =>
+                          prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                        )
+                      }
                     />
                     <div>
                       <strong style={{ display: 'block', fontSize: 13 }}>{s.name}</strong>
@@ -513,9 +1349,6 @@ export default function EmployeesPage() {
             onChange={(e) => setLoginRole(e.target.value)}
             options={['Employee', 'Admin']}
           />
-          <p className="xp-muted" style={{ margin: 0, fontSize: 12.5 }}>
-            Employees can sign in on the <strong>Login</strong> page using their work email and this password.
-          </p>
           <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
             <Button variant="secondary" onClick={() => setLoginModalEmp(null)}>Cancel</Button>
             <Button type="submit" loading={savingLogin}>Save Login Password</Button>
@@ -523,78 +1356,220 @@ export default function EmployeesPage() {
         </form>
       </Modal>
 
-      {/* Onboard Employee Drawer */}
-      <Drawer open={onboardOpen} onClose={() => setOnboardOpen(false)} title="Onboard Employee" subtitle="Add a new employee to your company roster.">
-        <form onSubmit={handleOnboard} className="xp-stack">
-          <div className="xp-grid-2">
-            <Input id="ofn" label="First Name" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} required />
-            <Input id="oln" label="Last Name" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} required />
-          </div>
-          <Input id="oem" label="Work Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-          <div className="xp-grid-2">
-            <Input id="orl" label="Job Title / Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} required />
-            <Select id="odp" label="Department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} options={[{ value: '', label: 'Unassigned' }, ...departments.map((d) => ({ value: d.name, label: d.name }))]} />
-          </div>
-          <div className="xp-grid-2">
-            <Input id="oph" label="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <Input id="ojd" label="Joined Date" type="date" value={form.joinedDate} onChange={(e) => setForm({ ...form, joinedDate: e.target.value })} />
-          </div>
-          <Select id="ost" label="Employment Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} options={['Active', 'Probation']} />
-          {availableSites.length > 0 && (
-            <div className="xp-stack" style={{ gap: 6 }}>
-              <span className="xp-label">Working Site(s)</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {availableSites.map((s) => {
-                  const checked = (form.siteIds || []).includes(s.id);
-                  return (
-                    <label
-                      key={s.id}
-                      className="xp-row-between"
-                      style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #e5e7eb', cursor: 'pointer', fontSize: 13 }}
-                    >
-                      <div className="xp-row" style={{ gap: 8 }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              siteIds: checked
-                                ? prev.siteIds.filter((id) => id !== s.id)
-                                : [...(prev.siteIds || []), s.id],
-                            }))
-                          }
-                        />
-                        <span>{s.name}</span>
-                      </div>
-                      <Badge tone={s.mode === 'MANUAL' ? 'neutral' : 'primary'}>{s.mode || 'GPS'}</Badge>
-                    </label>
-                  );
-                })}
+      {/* Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
+        title={`Delete ${deleteTarget?.name || 'Employee'}`}
+        subtitle="This will permanently delete the employee and their profile. This action cannot be undone."
+      >
+        <div className="xp-row" style={{ justifyContent: 'flex-end', gap: 10 }}>
+          <Button variant="secondary" disabled={isDeleting} onClick={() => setDeleteTarget(null)}>Cancel</Button>
+          <Button variant="danger" loading={isDeleting} onClick={confirmDelete}>Delete Employee</Button>
+        </div>
+      </Modal>
+
+      {/* Onboard Employee Morph Popup */}
+      {onboardOpen && createPortal(
+        <div
+          className={`xp-morph-backdrop${onboardClosing ? ' xp-morph-backdrop--closing' : ''}`}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeOnboard();
+          }}
+          onAnimationEnd={(event) => {
+            if (onboardClosing && event.target === event.currentTarget) finishOnboardClose();
+          }}
+        >
+          <div
+            className={`xp-morph-dialog${saving || onboardCelebrating || onboardResult ? ' xp-morph-dialog--compact' : ''}`}
+            style={onboardMorphStyle || undefined}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="xp-onboard-morph-title"
+            aria-busy={saving}
+          >
+            <div className="xp-morph-header">
+              <div>
+                <h2 id="xp-onboard-morph-title" className="xp-morph-title" ref={onboardTitleRef} tabIndex={-1}>
+                  {saving ? 'Onboarding employee' : (onboardCelebrating || onboardResult) ? 'Employee onboarded successfully' : 'Onboard Employee'}
+                </h2>
+                {!saving && !onboardCelebrating && !onboardResult && <p className="xp-morph-subtitle">Add a new employee to your company roster.</p>}
               </div>
             </div>
-          )}
-          <label className="xp-row" style={{ cursor: 'pointer', marginTop: 4 }}>
-            <input
-              type="checkbox"
-              checked={form.createLogin}
-              onChange={(e) => setForm({ ...form, createLogin: e.target.checked })}
-            />
-            <span>Create login account with password</span>
-          </label>
-          {form.createLogin && (
-            <Input
-              id="opwd"
-              type="password"
-              label="Initial Login Password (min 8 chars)"
-              placeholder="Leave blank to auto-generate"
-              value={form.tempPassword}
-              onChange={(e) => setForm({ ...form, tempPassword: e.target.value })}
-            />
-          )}
-          <Button type="submit" fullWidth size="lg" loading={saving}>Onboard Employee</Button>
-        </form>
-      </Drawer>
+
+            <div className="xp-morph-body xp-morph-body--transition" key={saving ? 'loading' : onboardCelebrating ? 'celebrating' : onboardResult ? 'success' : 'form'}>
+              {saving ? (
+                <div className="xp-onboard-status" role="status">
+                  <span className="xp-spinner" aria-hidden="true" />
+                  <p>Saving the employee profile and setting up access.</p>
+                </div>
+              ) : onboardCelebrating ? (
+                <div className="xp-onboard-status" role="status">
+                  <div ref={lottieContainerRef} className="xp-onboard-lottie" aria-hidden="true" />
+                </div>
+              ) : onboardResult ? (
+                <div className="xp-onboard-status">
+                  <img src="/illustrations/Onboard_success.svg" alt="" width={250} height={165} />
+                  <p><strong>{onboardResult.name}</strong> has been added to your employee directory.</p>
+                  <div className="xp-onboard-access-note">
+                    <strong>Note</strong>
+                    <p>{onboardResult.loginEnabled
+                      ? 'Ask the employee to authenticate by signing in to the Xentra People mobile app with their work account.'
+                      : 'Set up the employee’s login from the directory. Once the login is ready, ask them to sign in to the Xentra People mobile app to authenticate.'}</p>
+                    {onboardResult.loginWarning && <p>{onboardResult.loginWarning}</p>}
+                    {onboardResult.temporaryPassword && (
+                      <div className="xp-temp-pwd-card">
+                        <div className="xp-temp-pwd-info">
+                          <span className="xp-temp-pwd-label">Temporary password</span>
+                          <code className="xp-temp-pwd-code">{onboardResult.temporaryPassword}</code>
+                        </div>
+                        <button
+                          type="button"
+                          className="xp-temp-pwd-copy"
+                          onClick={() => copyContact(onboardResult.temporaryPassword)}
+                          aria-label="Copy temporary password"
+                          title="Copy temporary password"
+                        >
+                          <Copy size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {onboardResult.siteWarning && <p>Work-site assignment could not be confirmed. Check the employee’s sites in the directory.</p>}
+                  <div className="xp-morph-footer">
+                    <Button variant="secondary" className="xp-morph-pill-btn" onClick={closeOnboard}>Close</Button>
+                    <Button className="xp-morph-pill-btn xp-morph-pill-btn--primary" onClick={() => setOnboardResult(null)}>Continue Onboard</Button>
+                  </div>
+                </div>
+              ) : <form onSubmit={handleOnboard} className="xp-stack xp-profile-form-fields">
+                <div className="xp-grid-2">
+                  <Input id="ofn" label="First Name" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} required />
+                  <Input id="oln" label="Last Name" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} required />
+                </div>
+                <Input id="oem" label="Work Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+                <div className="xp-grid-2">
+                  <Select id="odp" label="Department" required disabled={isCreatingRole} value={form.departmentId}
+                    onChange={(event) => {
+                      const department = departments.find((item) => item.id === event.target.value);
+                      setRoleDraft(null);
+                      setForm((current) => ({ ...current, departmentId: department?.id || '', department: department?.name || '', role: '' }));
+                    }}
+                    options={departments.map((department) => ({ value: department.id, label: department.name }))} />
+                  {roleDraft === null ? (
+                    <Select id="orl" label="Job Title" required disabled={!selectedDepartmentForOnboarding || isCreatingRole}
+                      value={departmentRoles.find((role) => role.title === form.role)?.id || ''}
+                      onChange={(event) => {
+                        if (event.target.value === CREATE_ROLE) {
+                          setRoleDraft('');
+                          return;
+                        }
+                        const role = departmentRoles.find((item) => item.id === event.target.value);
+                        setRoleDraft(null);
+                        setForm((current) => ({ ...current, role: role?.title || '' }));
+                      }}
+                      options={selectedDepartmentForOnboarding ? [
+                        ...departmentRoles.map((role) => ({ value: role.id, label: role.title })),
+                        { value: CREATE_ROLE, label: 'Create Role', icon: Plus },
+                      ] : [{ value: '', label: 'Select a department first' }]} />
+                  ) : (
+                    <div className="xp-field">
+                      <label htmlFor="new-department-role" className="xp-label">Job Title</label>
+                      <div className="xp-input-wrap">
+                        <input
+                          id="new-department-role"
+                          type="text"
+                          className="xp-input"
+                          placeholder="Enter new job title"
+                          value={roleDraft}
+                          autoFocus
+                          maxLength={120}
+                          disabled={isCreatingRole}
+                          onChange={(event) => setRoleDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              createDepartmentRole();
+                            } else if (event.key === 'Escape') {
+                              event.stopPropagation();
+                              setRoleDraft(null);
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="xp-eye-btn"
+                          style={!roleDraft.trim() || isCreatingRole ? { opacity: 0.35, cursor: 'not-allowed' } : { color: '#007aff' }}
+                          disabled={isCreatingRole || !roleDraft.trim()}
+                          onClick={createDepartmentRole}
+                          aria-label="Save job title"
+                          title="Enter to save"
+                        >
+                          <CornerDownLeft size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="xp-grid-2">
+                  <SingaporePhoneInput id="oph" label="Phone" value={form.phone}
+                    onValueChange={(phone) => setForm((current) => ({ ...current, phone }))} />
+                  <Input id="ojd" label="Joined Date" type="date" value={form.joinedDate} onChange={(e) => setForm({ ...form, joinedDate: e.target.value })} />
+                </div>
+                <DownwardSelect id="ost" label="Employment Status" value={form.status} onChange={(val) => setForm({ ...form, status: val })} options={['Active', 'Probation']} />
+                {availableSites.length > 0 && (
+                  <div className="xp-stack" style={{ gap: 6 }}>
+                    <span className="xp-label">Working Site(s)</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {availableSites.map((s) => {
+                        const checked = (form.siteIds || []).includes(s.id);
+                        return (
+                          <label
+                            key={s.id}
+                            className="xp-row-between xp-selection-card"
+                          >
+                            <div className="xp-row" style={{ gap: 8 }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    siteIds: checked
+                                      ? prev.siteIds.filter((id) => id !== s.id)
+                                      : [...(prev.siteIds || []), s.id],
+                                  }))
+                                }
+                              />
+                              <span>{s.name}</span>
+                            </div>
+                            <Badge tone={s.mode === 'MANUAL' ? 'neutral' : 'primary'}>{s.mode || 'GPS'}</Badge>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <label className="xp-row xp-confirm-check">
+                  <input
+                    type="checkbox"
+                    checked={onboardConfirmed}
+                    onChange={(e) => setOnboardConfirmed(e.target.checked)}
+                    required
+                  />
+                  <span>I confirm that the above details are correct</span>
+                </label>
+                <div className="xp-morph-footer">
+                  <Button variant="secondary" className="xp-morph-pill-btn" onClick={closeOnboard}>Cancel</Button>
+                  <Button type="submit" className="xp-morph-pill-btn xp-morph-pill-btn--primary" loading={saving} disabled={roleDraft !== null}>
+                    Onboard
+                  </Button>
+                </div>
+              </form>}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

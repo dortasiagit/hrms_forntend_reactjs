@@ -102,7 +102,7 @@ export default function SupportPage() {
           </div>
           <div className="xp-field">
             <label className="xp-label">Description</label>
-            <textarea className="xp-textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required />
+            <textarea className="xp-textarea" placeholder="Describe what happened and how to reproduce it" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required />
           </div>
           <Button type="submit" fullWidth size="lg">Submit Ticket</Button>
         </form>

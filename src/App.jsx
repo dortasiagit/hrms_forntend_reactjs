@@ -18,7 +18,8 @@ import {
 import SetupAccountPage from './pages/setupAccount/SetupAccountPage.jsx';
 import HomePage from './pages/home/HomePage.jsx';
 import EmployeesPage from './pages/employees/EmployeesPage.jsx';
-import EmployeeEditPage from './pages/employees/EmployeeEditPage.jsx';
+import EmployeeProfilePage from './pages/employees/EmployeeProfilePage.jsx';
+import EmployeeProfileSetupPage from './pages/employees/EmployeeProfileSetupPage.jsx';
 import EmployeeOnboardingWizard from './pages/employees/EmployeeOnboardingWizard.jsx';
 import DepartmentsPage from './pages/departments/DepartmentsPage.jsx';
 import DepartmentDetailPage from './pages/departments/DepartmentDetailPage.jsx';
@@ -69,6 +70,11 @@ export default function App() {
           <Route path="/mobile/pair" element={<MobilePhonePage />} />
           <Route path="/mobile/attendance" element={<AuthGuard><AttendancePage /></AuthGuard>} />
 
+          <Route path="/dashboard/employees/:id/edit/:category?"
+            element={<DashboardGuard><EmployeeProfileSetupPage /></DashboardGuard>} />
+          <Route path="/dashboard/employees/:id"
+            element={<DashboardGuard><EmployeeProfilePage /></DashboardGuard>} />
+
           {/* Dashboard Shell */}
           <Route
             path="/dashboard"
@@ -81,9 +87,6 @@ export default function App() {
             <Route index element={<HomePage />} />
             <Route path="employees" element={<EmployeesPage />} />
             <Route path="employees/onboard" element={<EmployeeOnboardingWizard />} />
-            <Route path="employees/:id/edit" element={<Navigate to="personal" replace />} />
-            <Route path="employees/:id/edit/:category" element={<EmployeeEditPage />} />
-            <Route path="employees/:id" element={<EmployeeEditPage />} />
             <Route path="departments" element={<DepartmentsPage />} />
             <Route path="departments/:id" element={<DepartmentDetailPage />} />
             <Route path="departments/:id/:tab" element={<DepartmentDetailPage />} />

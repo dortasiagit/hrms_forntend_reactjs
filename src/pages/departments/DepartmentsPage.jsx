@@ -148,7 +148,7 @@ export default function DepartmentsPage() {
           )}
           <div className="xp-field">
             <label className="xp-label">Description</label>
-            <textarea className="xp-textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <textarea className="xp-textarea" placeholder="Describe the department’s responsibilities" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <Button type="submit" fullWidth size="lg" loading={saving}>Create Department</Button>
         </form>

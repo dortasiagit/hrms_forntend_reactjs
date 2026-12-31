@@ -1,317 +1,528 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
-import { Users, MapPin, ShieldCheck, AlertTriangle, CalendarCheck, Building2, ArrowRight } from 'lucide-react';
+import { format } from 'date-fns';
+import { ArrowUpRight, Building2, ChevronLeft, ChevronRight, User } from 'lucide-react';
 import { api } from '../../api/client.js';
-import { Card, Badge, Avatar } from '../../components/ui/UIKit.jsx';
+import '../../styles/home-page.scss';
 
-function LiveSitesMap({ sites }) {
-  const mapEl = useRef(null);
+const CATEGORY_COLORS = {
+  PR: '#ff3b30',
+  Citizen: '#ff9500',
+  EP: '#34c759',
+  'S Pass': '#007aff',
+  'Work Permit': '#5856d6',
+  Other: '#9ca3af',
+};
+
+const GAUGE = { cx: 150, cy: 150, outer: 138, inner: 112, corner: 5, gapDeg: 2.5 };
+
+function arcPath(fromDeg, toDeg) {
+  const { cx, cy, outer, inner } = GAUGE;
+  const start = fromDeg * Math.PI / 180;
+  const end = toDeg * Math.PI / 180;
+  const corner = Math.min(GAUGE.corner, (end - start) * inner / 3);
+  const outerTrim = corner / outer;
+  const innerTrim = corner / inner;
+  const point = (radius, angle) => {
+    return `${(cx + radius * Math.cos(angle)).toFixed(3)} ${(cy + radius * Math.sin(angle)).toFixed(3)}`;
+  };
+
+  return [
+    `M ${point(outer, start + outerTrim)}`,
+    `A ${outer} ${outer} 0 0 1 ${point(outer, end - outerTrim)}`,
+    `Q ${point(outer, end)} ${point(outer - corner, end)}`,
+    `L ${point(inner + corner, end)}`,
+    `Q ${point(inner, end)} ${point(inner, end - innerTrim)}`,
+    `A ${inner} ${inner} 0 0 0 ${point(inner, start + innerTrim)}`,
+    `Q ${point(inner, start)} ${point(inner + corner, start)}`,
+    `L ${point(outer - corner, start)}`,
+    `Q ${point(outer, start)} ${point(outer, start + outerTrim)} Z`,
+  ].join(' ');
+}
+
+function firstName(full) {
+  return (full || '').trim().split(/\s+/)[0] || full;
+}
+
+function initials(full) {
+  const parts = (full || '').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
+}
+
+function photo(avatar) {
+  return avatar && !avatar.includes('default-user-profile') && /^(https?:|data:image|\/)/i.test(avatar) ? avatar : null;
+}
+
+function ringOffset(percentage) {
+  return 100 - Math.max(0, Math.min(100, percentage ?? 0));
+}
+
+function dayLabelDate(iso) {
+  return new Date(`${iso}T00:00:00`);
+}
+
+function normalizeOverview(raw) {
+  if (!raw?.success) return null;
+  if (!('weeklyAttendance' in raw)) return raw;
+
+  const totalEmployees = raw.totalEmployees ?? 0;
+  return {
+    success: true,
+    totalEmployees,
+    canSeeExpiryAlerts: raw.canSeeExpiryAlerts ?? false,
+    expiryAlerts: raw.expiryAlerts ?? [],
+    categories: (raw.categories || []).map(({ label, count }) => ({
+      label,
+      count,
+      percentage: totalEmployees ? Math.round((count * 100) / totalEmployees) : 0,
+    })),
+    teams: (raw.teams || []).map(({ id, name, count, avatars, members, employeeCount }, index) => ({
+      id,
+      name,
+      employeeCount: employeeCount ?? count ?? 0,
+      members: members ?? avatars ?? [],
+      rank: index + 1,
+    })),
+    liveSites: (raw.liveSites || []).map(({ activeCount, workingNow, ...site }) => ({
+      ...site,
+      workingNow: workingNow ?? activeCount ?? 0,
+    })),
+    week: (raw.weeklyAttendance || []).map(({ date, present, total, percentage, latestAvatar }) => ({
+      date,
+      present,
+      percentage: percentage !== undefined
+        ? percentage
+        : present && total
+          ? Math.min(100, Math.round((present * 100) / total))
+          : null,
+      latestAvatar: latestAvatar ?? null,
+    })),
+  };
+}
+
+function SiteMiniMap({ latitude, longitude }) {
+  const elRef = useRef(null);
   const mapRef = useRef(null);
 
   useEffect(() => {
-    if (!mapEl.current) return;
-    if (!mapRef.current) {
-      mapRef.current = L.map(mapEl.current, { zoomControl: true, attributionControl: false }).setView([1.3521, 103.8198], 11);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(mapRef.current);
-    }
-    const map = mapRef.current;
-    const markers = [];
-    const validSites = sites.filter((s) => s.latitude != null && s.longitude != null);
-    validSites.forEach((s) => {
-      const m = L.circleMarker([Number(s.latitude), Number(s.longitude)], {
-        radius: 9,
-        fillColor: s.activeCount > 0 ? '#059669' : '#007aff',
-        color: '#fff',
-        weight: 2,
-        fillOpacity: 0.9,
-      })
-        .addTo(map)
-        .bindPopup(`<strong>${s.name}</strong><br/>${s.assignedCount || 0} assigned · ${s.activeCount || 0} on site`);
-      markers.push(m);
-    });
-    if (validSites.length > 0) {
-      const bounds = L.latLngBounds(validSites.map((s) => [Number(s.latitude), Number(s.longitude)]));
-      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
-    }
-    return () => {
-      markers.forEach((m) => m.remove());
-    };
-  }, [sites]);
+    if (!elRef.current) return;
+    const lat = latitude != null ? Number(latitude) : 1.3521;
+    const lng = longitude != null ? Number(longitude) : 103.8198;
 
-  return <div ref={mapEl} style={{ width: '100%', height: 220, borderRadius: 12, overflow: 'hidden', background: '#e5e7eb' }} />;
+    if (!mapRef.current) {
+      mapRef.current = L.map(elRef.current, {
+        zoomControl: false,
+        attributionControl: false,
+        dragging: false,
+        scrollWheelZoom: false,
+        doubleClickZoom: false,
+        boxZoom: false,
+        keyboard: false,
+      }).setView([lat, lng], 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(mapRef.current);
+    } else {
+      mapRef.current.setView([lat, lng], 14);
+    }
+
+    const marker = L.circleMarker([lat, lng], {
+      radius: 7,
+      fillColor: '#007aff',
+      color: '#ffffff',
+      weight: 2,
+      fillOpacity: 1,
+    }).addTo(mapRef.current);
+
+    return () => {
+      marker.remove();
+    };
+  }, [latitude, longitude]);
+
+  useEffect(() => () => {
+    if (mapRef.current) {
+      mapRef.current.remove();
+      mapRef.current = null;
+    }
+  }, []);
+
+  return <div ref={elRef} style={{ width: '100%', height: '100%' }} />;
 }
 
 export default function HomePage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [readAt, setReadAt] = useState(Date.now());
+  const readAtRef = useRef(Date.now());
+  const [now, setNow] = useState(Date.now());
+  const [teamIndex, setTeamIndex] = useState(0);
 
   const load = () => {
     api.get('/api/v1/hrms/home/overview')
-      .then((res) => { if (res.data?.success) setData(res.data); })
-      .finally(() => setLoading(false));
+      .then((res) => {
+        setOverview(normalizeOverview(res.data));
+      })
+      .catch(() => {
+        setOverview(null);
+      })
+      .finally(() => {
+        const ts = Date.now();
+        readAtRef.current = ts;
+        setLoaded(true);
+        setReadAt(ts);
+        setNow(ts);
+      });
   };
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 60000);
+    const id = setInterval(() => {
+      const ts = Date.now();
+      setNow(ts);
+      if (!document.hidden && ts - readAtRef.current >= 60000) {
+        load();
+      }
+    }, 30000);
     return () => clearInterval(id);
   }, []);
 
-  if (loading) {
-    return <div style={{ padding: 40, textAlign: 'center' }}><div className="xp-spinner" style={{ margin: '0 auto' }} /></div>;
-  }
+  const updatedText = useMemo(() => {
+    const minutes = Math.floor((now - readAt) / 60000);
+    return minutes < 1 ? 'Updated just now' : minutes < 60 ? `Updated ${minutes}m ago` : `Updated ${Math.floor(minutes / 60)}h ago`;
+  }, [now, readAt]);
 
-  const maxPresent = Math.max(1, ...(data?.weeklyAttendance || []).map((w) => w.present));
+  const teams = overview?.teams ?? [];
+  const team = teams.length ? teams[Math.min(teamIndex, teams.length - 1)] : null;
+  const week = overview?.week ?? [];
+  const weekHasData = week.some((d) => d.percentage !== null);
+
+  const gauge = useMemo(() => {
+    const cats = (overview?.categories ?? []).filter((c) => c.count > 0);
+    const total = cats.reduce((sum, c) => sum + c.count, 0);
+    if (total === 0) {
+      return [{ label: 'none', color: '#e5e7eb', d: arcPath(180, 360) }];
+    }
+    const usable = 180 - GAUGE.gapDeg * (cats.length - 1);
+    let from = 180;
+    return cats.map((c) => {
+      const sweep = (c.count / total) * usable;
+      const arc = {
+        label: c.label,
+        color: CATEGORY_COLORS[c.label] ?? CATEGORY_COLORS.Other,
+        d: arcPath(from, from + sweep),
+      };
+      from += sweep + GAUGE.gapDeg;
+      return arc;
+    });
+  }, [overview]);
 
   return (
-    <div className="xp-stack" style={{ gap: 20 }}>
-      <div className="xp-page-head" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>Overview</h1>
-          <p>Real-time workforce snapshot for {data?.company?.name || 'your company'}.</p>
-        </div>
-        <Link to="/dashboard/attendance" className="xp-btn xp-btn--primary xp-btn--sm">
-          Open Attendance <ArrowRight size={14} />
-        </Link>
-      </div>
-
-      <div className="xp-grid-4">
-        <div className="xp-kpi">
-          <div>
-            <div className="xp-kpi-label">Total Employees</div>
-            <div className="xp-kpi-val">{data?.totalEmployees ?? 0}</div>
-            <div className="xp-kpi-sub">Active roster members</div>
+    <div className="xp-home-page">
+      <div className="grid">
+        {/* Expiry Alerts */}
+        <section className="card expiryCard">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Expiry Alerts</h2>
+              <p className="cardSub">Your Company’s Upcoming Expiration Documents</p>
+            </div>
+            <Link to="/dashboard/notifications" className="arrowBtn" aria-label="View all expiry alerts" title="View all">
+              <ArrowUpRight size={18} />
+            </Link>
           </div>
-          <div className="xp-kpi-icon"><Users size={20} /></div>
-        </div>
-        <div className="xp-kpi">
-          <div>
-            <div className="xp-kpi-label">Present Today</div>
-            <div className="xp-kpi-val">{data?.presentToday ?? 0}</div>
-            <div className="xp-kpi-sub">Clocked in today</div>
-          </div>
-          <div className="xp-kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}><CalendarCheck size={20} /></div>
-        </div>
-        <div className="xp-kpi">
-          <div>
-            <div className="xp-kpi-label">Expiry Alerts</div>
-            <div className="xp-kpi-val">{data?.expiryAlertCount ?? 0}</div>
-            <div className="xp-kpi-sub">Docs expiring within 90d</div>
-          </div>
-          <div className="xp-kpi-icon" style={{ background: '#fffbeb', color: '#b45309' }}><AlertTriangle size={20} /></div>
-        </div>
-        <div className="xp-kpi">
-          <div>
-            <div className="xp-kpi-label">Active Sessions</div>
-            <div className="xp-kpi-val">{data?.security?.activeSessions ?? 0}</div>
-            <div className="xp-kpi-sub">{data?.security?.totpCount || 0} TOTP · {data?.security?.passkeyCount || 0} Passkeys</div>
-          </div>
-          <div className="xp-kpi-icon" style={{ background: '#f5f3ff', color: '#6d28d9' }}><ShieldCheck size={20} /></div>
-        </div>
-      </div>
-
-      <div className="xp-grid-2">
-        <Card
-          title="Live Sites"
-          subtitle="Active pins from company locations"
-          action={<Link to="/dashboard/sites" className="xp-auth-link">View all</Link>}
-        >
-          <LiveSitesMap sites={data?.liveSites || []} />
-          <div className="xp-stack" style={{ marginTop: 12, gap: 10 }}>
-            {(data?.liveSites || []).slice(0, 4).map((s) => (
-              <div key={s.id} style={{ paddingBottom: 8, borderBottom: '1px solid #f1f5f9' }}>
-                <div className="xp-row-between" style={{ fontSize: 13 }}>
-                  <span className="xp-row"><MapPin size={14} color="#007aff" /> <strong>{s.name}</strong></span>
-                  <div className="xp-row" style={{ gap: 6 }}>
-                    <Badge tone="neutral">{s.assignedCount || 0} assigned</Badge>
-                    <Badge tone={s.activeCount > 0 ? 'success' : 'neutral'}>{s.activeCount || 0} active</Badge>
-                  </div>
-                </div>
-                {(s.assignedEmployees || []).length > 0 && (
-                  <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                    {s.assignedEmployees.slice(0, 6).map((emp) => (
-                      <span
-                        key={emp.id}
-                        className="xp-row"
-                        style={{
-                          gap: 4,
-                          fontSize: 11.5,
-                          background: emp.onSiteNow ? '#ecfdf5' : '#f8fafc',
-                          border: `1px solid ${emp.onSiteNow ? '#bbf7d0' : '#e2e8f0'}`,
-                          color: emp.onSiteNow ? '#065f46' : '#334155',
-                          padding: '2px 8px 2px 3px',
-                          borderRadius: 999,
-                        }}
-                      >
-                        <Avatar name={emp.name} src={emp.avatar} size={18} />
-                        <span>{emp.name}</span>
+          <div className="cardBody">
+            {(overview?.expiryAlerts ?? []).length > 0 ? (
+              <div className="expiryList">
+                {overview.expiryAlerts.map((a) => {
+                  const src = photo(a.avatar);
+                  return (
+                    <Link
+                      key={`${a.employeeId}-${a.document}`}
+                      to={a.link || `/dashboard/employees/${a.employeeId}`}
+                      className={`expiryItem${a.daysLeft < 0 ? ' expired' : ''}`}
+                    >
+                      <span className="expiryAvatar">
+                        <span className="avatar avatar48">
+                          {src ? <img src={src} alt={a.employeeName} /> : <span>{initials(a.employeeName)}</span>}
+                        </span>
+                        <span className="expiryDays" title={a.daysLeft < 0 ? 'Days overdue' : 'Days remaining'}>
+                          {a.daysLeft}
+                        </span>
                       </span>
-                    ))}
-                    {s.assignedEmployees.length > 6 && (
-                      <span className="xp-muted" style={{ fontSize: 11.5 }}>
-                        +{s.assignedEmployees.length - 6} more
+                      <span className="expiryText">
+                        <span className="expiryTitle">{firstName(a.employeeName)}’s {a.document}</span>
+                        <span className="expirySub">
+                          {a.daysLeft < 0 ? 'Expired on' : 'Expires on'} {format(dayLabelDate(a.expiryDate), 'EEE, dd MMM')}
+                        </span>
                       </span>
-                    )}
-                  </div>
-                )}
+                      <ArrowUpRight size={16} className="expiryArrow" />
+                    </Link>
+                  );
+                })}
               </div>
-            ))}
-            {(!data?.liveSites || data.liveSites.length === 0) && (
-              <span className="xp-muted">Add locations under Settings → Company → Locations to display pins.</span>
+            ) : (
+              <p className="emptyNote">
+                {!loaded
+                  ? 'Loading…'
+                  : overview?.canSeeExpiryAlerts
+                    ? 'No documents have expired or expire in the next 30 days.'
+                    : 'Only the company administrator can see the expiry alerts.'}
+              </p>
             )}
           </div>
-        </Card>
+        </section>
 
-        <Card title="Daily Attendance Overview" subtitle="Check-ins over the past 7 days">
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, height: 210, paddingTop: 12 }}>
-            {(data?.weeklyAttendance || []).map((day) => {
-              const pct = day.present > 0 ? Math.max(12, Math.round((day.present / maxPresent) * 100)) : 4;
-              return (
-                <div key={day.date} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, height: '100%' }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: day.present > 0 ? '#0f172a' : '#94a3b8', fontVariantNumeric: 'tabular-nums' }}>
-                    {day.present}
-                  </span>
-                  <div className="xp-bar-track">
-                    <div
-                      className="xp-bar-fill"
-                      style={{
-                        height: `${pct}%`,
-                        opacity: day.present > 0 ? 1 : 0.3,
-                      }}
-                    />
-                  </div>
-                  <span style={{ fontSize: 11.5, fontWeight: 500, color: '#64748b' }}>{day.label}</span>
-                </div>
-              );
-            })}
+        {/* Live Sites */}
+        <section className="card liveCard">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Live Sites</h2>
+              <p className="cardSub">Employees Working Actively</p>
+            </div>
+            <div className="headRight">
+              <span className="updated">{updatedText}</span>
+              <Link to="/dashboard/sites" className="arrowBtn" aria-label="View all live sites" title="View all">
+                <ArrowUpRight size={18} />
+              </Link>
+            </div>
           </div>
-        </Card>
-      </div>
-
-      <Card
-        title="Employee Site Allocation"
-        subtitle="See which site each employee is assigned to and their live check-in status today."
-        action={
-          <div className="xp-row" style={{ gap: 12 }}>
-            <Link to="/dashboard/employees" className="xp-auth-link">Assign in Employees</Link>
-            <Link to="/dashboard/attendance" className="xp-auth-link">Attendance</Link>
-          </div>
-        }
-      >
-        <div className="xp-table-wrap" style={{ border: 'none' }}>
-          <table className="xp-table">
-            <thead>
-              <tr>
-                <th>Employee</th>
-                <th>Department / Role</th>
-                <th>Assigned Site</th>
-                <th>Today</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.employeeLocations || []).map((emp) => (
-                <tr key={emp.id}>
-                  <td>
-                    <div className="xp-row">
-                      <Avatar name={emp.name} src={emp.avatar} size={30} />
-                      <div>
-                        <strong style={{ display: 'block', color: '#0f172a', fontSize: 13.5 }}>{emp.name}</strong>
-                        <span className="xp-muted" style={{ fontSize: 11.5 }}>{emp.id}</span>
+          <div className="cardBody">
+            {(overview?.liveSites ?? []).length > 0 ? (
+              <div className="siteRow">
+                {overview.liveSites.slice(0, 3).map((s) => (
+                  <div key={s.id} className="site">
+                    <div className="siteMap">
+                      <div className="siteMapCanvas">
+                        <SiteMiniMap latitude={s.latitude} longitude={s.longitude} />
+                      </div>
+                      <div className="siteShade" />
+                      <div className="siteCount">
+                        <User size={18} />
+                        <span className="siteNum">{s.workingNow < 10 ? `0${s.workingNow}` : s.workingNow}</span>
+                        <span className="siteLabel">Working Currently</span>
                       </div>
                     </div>
-                  </td>
-                  <td>
-                    <div style={{ fontSize: 13 }}>{emp.department || 'Unassigned'}</div>
-                    <div className="xp-muted" style={{ fontSize: 11.5 }}>{emp.role || '—'}</div>
-                  </td>
-                  <td>
-                    {(emp.assignedSites || []).length > 0 ? (
-                      <div className="xp-row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                        {emp.assignedSites.map((s) => (
-                          <Badge key={s.id} tone="primary">
-                            <MapPin size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
-                            {s.name}
-                          </Badge>
+                    <span className="siteName">{s.name}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="emptyNote">
+                {!loaded
+                  ? 'Loading…'
+                  : 'No site is pinned yet. Add the office locations in Settings → Company → Locations.'}
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* Teams */}
+        <section className="card teamsCard statSurface">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Teams</h2>
+              <p className="cardSub">Large Teams</p>
+            </div>
+            {team && <span className="rank">#{team.rank}</span>}
+          </div>
+          <div className="cardBody">
+            {team ? (
+              <>
+                <div className="teamBody">
+                  <button
+                    type="button"
+                    className="teamArrow"
+                    aria-label="Previous team"
+                    onClick={() => teams.length && setTeamIndex((i) => (i - 1 + teams.length) % teams.length)}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <div className="teamCenter">
+                    <span className="teamIcon"><Building2 size={34} /></span>
+                    <span className="teamName">{team.name}</span>
+                    <span className="teamCount">{team.employeeCount} {team.employeeCount === 1 ? 'Employee' : 'Employees'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="teamArrow"
+                    aria-label="Next team"
+                    onClick={() => teams.length && setTeamIndex((i) => (i + 1) % teams.length)}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+                <div className="teamMembers">
+                  <span className="teamMembersLabel">Team<br />Members</span>
+                  <div className="avatarStack">
+                    {(team.members || []).map((m, idx) => {
+                      const src = photo(m.avatar);
+                      return (
+                        <span key={idx} className="avatar avatar40">
+                          {src ? <img src={src} alt={m.name} /> : <span>{initials(m.name)}</span>}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="emptyNote">{loaded ? 'No departments yet.' : 'Loading…'}</p>
+            )}
+          </div>
+        </section>
+
+        {/* Total Employees by category */}
+        <section className="card employeesCard statSurface">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Total Employees</h2>
+              <p className="cardSub">Employees By Category</p>
+            </div>
+          </div>
+          <div className="cardBody">
+            <div className="gaugeWrap">
+              <svg viewBox="0 0 300 170" className="gauge" role="img" aria-label="Employees by category">
+                {gauge.map((arc) => (
+                  <path
+                    key={arc.label}
+                    d={arc.d}
+                    fill={arc.color}
+                  />
+                ))}
+              </svg>
+              <div className="gaugeCenter">
+                <span className="gaugeLabel">Total Employees</span>
+                <span className="gaugeTotal">{overview?.totalEmployees ?? 0}</span>
+              </div>
+            </div>
+            <div className="categoryTable">
+              <div className="categoryRow categoryHead">
+                <span>Category</span>
+                <span>Count</span>
+                <span>Percentage</span>
+              </div>
+              {(overview?.categories ?? []).map((c) => (
+                <div key={c.label} className="categoryRow">
+                  <span className="categoryName">
+                    <i className="swatch" style={{ background: CATEGORY_COLORS[c.label] ?? CATEGORY_COLORS.Other }} />
+                    {c.label}
+                  </span>
+                  <span>{c.count}</span>
+                  <span>{c.percentage}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Project Staffing */}
+        <section className="card staffingCard statSurface">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Project Staffing</h2>
+              <p className="cardSub">Current staffing across live sites</p>
+            </div>
+          </div>
+          <div className="cardBody">
+            {(overview?.liveSites ?? []).length > 0 ? (
+              <>
+                <div className="staffingLegend">
+                  <span><i /> On site</span>
+                  <span>Up to 60 marks per site</span>
+                </div>
+                <ul className="staffingList">
+                  {overview.liveSites.slice(0, 3).map((site) => (
+                    <li key={site.id}>
+                      <Link to={`/dashboard/attendance`} className="staffingSite">
+                        <span>{site.name}</span>
+                        <span>{site.workingNow} on site</span>
+                      </Link>
+                      <div className="staffingMarks" aria-hidden="true">
+                        {Array.from({ length: Math.min(60, Math.max(0, site.workingNow)) }, (_, idx) => (
+                          <i key={idx} />
                         ))}
                       </div>
-                    ) : (
-                      <Badge tone="neutral">Unassigned</Badge>
-                    )}
-                  </td>
-                  <td>
-                    {emp.attendanceStatus === 'on_site' ? (
-                      <Badge tone="success">
-                        On Site{emp.todaySite ? ` · ${emp.todaySite}` : ''}
-                      </Badge>
-                    ) : emp.attendanceStatus === 'completed' ? (
-                      <Badge tone="neutral">
-                        Completed{emp.todaySite ? ` · ${emp.todaySite}` : ''}
-                      </Badge>
-                    ) : (
-                      <Badge tone="warning">Not Checked In</Badge>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {(!data?.employeeLocations || data.employeeLocations.length === 0) && (
-                <tr>
-                  <td colSpan={4} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>
-                    No employees found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      <div className="xp-grid-3">
-        <Card title="Employees by Category" subtitle="Residency & work pass breakdown">
-          <div className="xp-stack" style={{ gap: 10 }}>
-            {(data?.categories || []).map((c) => (
-              <div key={c.label} className="xp-row-between">
-                <span style={{ fontSize: 13.5 }}>{c.label}</span>
-                <Badge tone="neutral">{c.count}</Badge>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card
-          title="Teams"
-          subtitle="Departments by headcount"
-          action={<Link to="/dashboard/departments" className="xp-auth-link">Manage</Link>}
-        >
-          <div className="xp-stack" style={{ gap: 10 }}>
-            {(data?.teams || []).slice(0, 6).map((t) => (
-              <Link key={t.id} to={`/dashboard/departments/${t.id}`} className="xp-row-between" style={{ padding: '4px 0' }}>
-                <span className="xp-row"><Building2 size={15} color="#007aff" /> <strong>{t.name}</strong></span>
-                <span className="xp-muted">{t.count} members</span>
-              </Link>
-            ))}
-            {(!data?.teams || data.teams.length === 0) && (
-              <span className="xp-muted">No departments created yet.</span>
+                      <span className="staffingNote">Staffing target unavailable</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="emptyNote">{loaded ? 'No live staffing data is available.' : 'Loading…'}</p>
             )}
           </div>
-        </Card>
+        </section>
 
-        <Card title="Recent Activity" subtitle="Latest check-ins & onboarding">
-          <div className="xp-stack" style={{ gap: 12 }}>
-            {(data?.recentActivity || []).map((a, idx) => (
-              <div key={idx} className="xp-row" style={{ alignItems: 'flex-start' }}>
-                <Avatar name={a.title} size={30} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 500, color: '#0f172a' }}>{a.title}</div>
-                  <div className="xp-muted" style={{ fontSize: 12 }}>{a.subtitle}</div>
-                </div>
+        {/* Payday Pulse */}
+        <section className="card paydayCard statSurface">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Payday Pulse</h2>
+              <p className="cardSub">Your payroll, at a glance</p>
+            </div>
+          </div>
+          <div className="cardBody">
+            <div className="paydaySummary">
+              <div className="paydayStatus">
+                <span className="paydayPercent" aria-hidden="true">—</span>
+                <span>Payroll readiness unavailable</span>
               </div>
-            ))}
-            {(!data?.recentActivity || data.recentActivity.length === 0) && (
-              <span className="xp-muted">No recent activity yet.</span>
+              <div className="paydayTrack" aria-hidden="true" />
+            </div>
+          </div>
+        </section>
+
+        {/* Daily Attendance Overview */}
+        <section className="card attendanceCard statSurface">
+          <div className="cardHead">
+            <div>
+              <h2 className="cardTitle">Daily Attendance Overview</h2>
+              <p className="cardSub">Attendance overview of entire company</p>
+            </div>
+            {week.length > 0 && (
+              <span className="monthLabel">{format(dayLabelDate(week[0].date), 'MMMM, yyyy')}</span>
             )}
           </div>
-        </Card>
+          <div className="cardBody">
+            <div className="weekRow">
+              {week.map((d) => {
+                const badgeSrc = photo(d.latestAvatar);
+                return (
+                  <div key={d.date} className="day">
+                    <span className="dayLabel">{format(dayLabelDate(d.date), 'EEE, d')}</span>
+                    <div
+                      className={`ring${d.percentage === null ? ' empty' : ''}`}
+                      title={d.percentage === null ? 'No attendance recorded' : `${d.present} present`}
+                    >
+                      <svg viewBox="0 0 40 40" className="ringSvg">
+                        <circle cx="20" cy="20" r="15.9155" className="ringTrack" pathLength="100" />
+                        {d.percentage !== null && (
+                          <circle
+                            cx="20"
+                            cy="20"
+                            r="15.9155"
+                            className="ringValue"
+                            pathLength="100"
+                            strokeDasharray="100"
+                            strokeDashoffset={ringOffset(d.percentage)}
+                          />
+                        )}
+                      </svg>
+                      {d.percentage !== null ? (
+                        <span className="ringText">{d.percentage}</span>
+                      ) : (
+                        <span className="ringDash" />
+                      )}
+                      {badgeSrc && <img src={badgeSrc} alt="" className="ringBadge" />}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {loaded && !weekHasData && (
+              <p className="emptyNote small">No attendance has been recorded this week.</p>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );
