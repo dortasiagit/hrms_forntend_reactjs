@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import { format } from 'date-fns';
-import { ArrowUpRight, Building2, ChevronLeft, ChevronRight, User } from 'lucide-react';
+import { ArrowUpRight, Building2, ChevronLeft, ChevronRight, MapPin, User } from 'lucide-react';
 import { api } from '../../api/client.js';
+import { Avatar, Badge } from '../../components/ui/UIKit.jsx';
 import '../../styles/home-page.scss';
 
 const CATEGORY_COLORS = {
@@ -88,6 +89,8 @@ function normalizeOverview(raw) {
       ...site,
       workingNow: workingNow ?? activeCount ?? 0,
     })),
+    employeeLocations: raw.employeeLocations || [],
+    recentActivity: raw.recentActivity || [],
     week: (raw.weeklyAttendance || []).map(({ date, present, total, percentage, latestAvatar }) => ({
       date,
       present,
@@ -523,6 +526,112 @@ export default function HomePage() {
             )}
           </div>
         </section>
+      </div>
+
+      {/* Restored Employee Site Allocation & Recent Activity */}
+      <div className="xp-grid-3" style={{ marginTop: 18 }}>
+        <div className="xp-card" style={{ gridColumn: 'span 2', padding: 20 }}>
+          <div className="xp-row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Employee Site Allocation</h3>
+              <p className="xp-muted" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
+                See which site each employee is assigned to and their live check-in status today.
+              </p>
+            </div>
+            <div className="xp-row" style={{ gap: 12, fontSize: 13 }}>
+              <Link to="/dashboard/employees" className="xp-auth-link">Assign in Employees</Link>
+              <Link to="/dashboard/attendance" className="xp-auth-link">Attendance</Link>
+            </div>
+          </div>
+          <div className="xp-table-wrap" style={{ border: 'none' }}>
+            <table className="xp-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Department / Role</th>
+                  <th>Assigned Site</th>
+                  <th>Today</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(overview?.employeeLocations || []).map((emp) => (
+                  <tr key={emp.id}>
+                    <td>
+                      <div className="xp-row" style={{ gap: 10 }}>
+                        <Avatar name={emp.name} src={emp.avatar} size={30} />
+                        <div>
+                          <strong style={{ display: 'block', color: '#0f172a', fontSize: 13.5 }}>{emp.name}</strong>
+                          <span className="xp-muted" style={{ fontSize: 11.5 }}>{emp.id}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ fontSize: 13 }}>{emp.department || 'Unassigned'}</div>
+                      <div className="xp-muted" style={{ fontSize: 12 }}>{emp.role || ''}</div>
+                    </td>
+                    <td>
+                      {(emp.assignedSites || []).length > 0 ? (
+                        <div className="xp-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {emp.assignedSites.map((s) => (
+                            <Badge key={s.id} tone="primary">
+                              <MapPin size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                              {s.name}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        <Badge tone="neutral">Unassigned</Badge>
+                      )}
+                    </td>
+                    <td>
+                      {emp.attendanceStatus === 'on_site' ? (
+                        <Badge tone="success">
+                          On Site{emp.todaySite ? ` · ${emp.todaySite}` : ''}
+                        </Badge>
+                      ) : emp.attendanceStatus === 'completed' ? (
+                        <Badge tone="neutral">
+                          Completed{emp.todaySite ? ` · ${emp.todaySite}` : ''}
+                        </Badge>
+                      ) : (
+                        <Badge tone="warning">Not Checked In</Badge>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {(!overview?.employeeLocations || overview.employeeLocations.length === 0) && (
+                  <tr>
+                    <td colSpan={4} style={{ textAlign: 'center', color: '#6b7280', padding: 24 }}>
+                      No employees found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="xp-card" style={{ padding: 20 }}>
+          <div style={{ marginBottom: 14 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Recent Activity</h3>
+            <p className="xp-muted" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
+              Latest check-ins &amp; onboarding
+            </p>
+          </div>
+          <div className="xp-stack" style={{ gap: 12 }}>
+            {(overview?.recentActivity || []).map((a, idx) => (
+              <div key={idx} className="xp-row" style={{ alignItems: 'flex-start', gap: 10 }}>
+                <Avatar name={a.title} size={30} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: '#0f172a' }}>{a.title}</div>
+                  <div className="xp-muted" style={{ fontSize: 12 }}>{a.subtitle}</div>
+                </div>
+              </div>
+            ))}
+            {(!overview?.recentActivity || overview.recentActivity.length === 0) && (
+              <span className="xp-muted" style={{ fontSize: 13 }}>No recent activity yet.</span>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

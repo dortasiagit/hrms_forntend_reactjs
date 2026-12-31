@@ -28,6 +28,9 @@ const WORKSPACE_LINKS = [
 ];
 
 const ADDITIONAL_LINKS = [
+  { path: 'timesheet', label: 'Timesheets' },
+  { path: 'payroll', label: 'Payroll' },
+  { path: 'analytics', label: 'Analytics' },
   { path: 'leave', label: 'Leave' },
   { path: 'statutory-rates', label: 'Statutory Rates' },
   { path: 'approvals', label: 'Approvals' },
