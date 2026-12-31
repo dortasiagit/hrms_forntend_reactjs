@@ -228,7 +228,7 @@ export default function HomePage() {
               <h2 className="cardTitle">Expiry Alerts</h2>
               <p className="cardSub">Your Company’s Upcoming Expiration Documents</p>
             </div>
-            <Link to="/dashboard/notifications" className="arrowBtn" aria-label="View all expiry alerts" title="View all">
+            <Link to="/dashboard/notifications?tab=alerts" className="arrowBtn" aria-label="View all expiry alerts" title="View all">
               <ArrowUpRight size={18} />
             </Link>
           </div>
@@ -267,7 +267,7 @@ export default function HomePage() {
                 {!loaded
                   ? 'Loading…'
                   : overview?.canSeeExpiryAlerts
-                    ? 'No documents have expired or expire in the next 30 days.'
+                    ? 'No documents have expired or expire in the next 90 days.'
                     : 'Only the company administrator can see the expiry alerts.'}
               </p>
             )}
