@@ -1109,8 +1109,14 @@
 
       &:hover,
       &:focus-visible {
-        background: rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.14);
         border-color: rgba(255, 255, 255, 0.18);
+      }
+
+      &[aria-current='page'] {
+        background: rgba(0, 122, 255, 0.24);
+        border-color: rgba(56, 189, 248, 0.45);
+        > img { opacity: 1; }
       }
 
       strong { color: #ffffff; font-weight: 600; font-size: 14px; }
@@ -1147,7 +1153,7 @@
 
   /* Flush page alignment matching People / Home */
   .xp-employee-profile-main {
-    padding: 8px 6px 24px 6px;
+    padding: 16px 8px 28px 6px;
   }
 
   .xp-employee-profile-content {
@@ -1160,7 +1166,8 @@
   .xp-employee-profile-banner {
     background: transparent;
     border-radius: 0;
-    padding: 0 2px 18px;
+    min-height: auto;
+    padding: 4px 2px 18px;
     margin: 0;
 
     h1 { color: #1c1c1e; font-size: 27px; font-weight: 600; letter-spacing: -0.8px; line-height: 33px; }

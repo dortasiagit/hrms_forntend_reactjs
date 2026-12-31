@@ -283,8 +283,11 @@ export default function EmployeeProfilePage() {
     ? [Number.isFinite(Number(details.basic_salary)) ? Number(details.basic_salary).toLocaleString('en-SG', { maximumFractionDigits: 2 }) : details.basic_salary,
       details.salary_currency || details.currency].filter(Boolean).join(' ')
     : '';
-  const filtered = people.filter((person) => person.id !== id &&
-    `${person.name || ''} ${person.role || ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const filtered = [...people]
+    .sort((a, b) => String(a.id || '').localeCompare(String(b.id || ''), undefined, { numeric: true }))
+    .filter((person) =>
+      `${person.name || ''} ${person.role || ''} ${person.id || ''}`.toLowerCase().includes(query.trim().toLowerCase())
+    );
 
   async function copy(value, message) {
     try {
@@ -431,15 +434,19 @@ export default function EmployeeProfilePage() {
         {railOpen && (
           <>
             <div id="employee-profile-people" className="xp-employee-profile-people">
-              <h2>View More Employees</h2>
+              <h2>Employees</h2>
               <div className="xp-employee-profile-search">
                 <Icon node={788} />
                 <input type="search" aria-label="Search Employees" placeholder="Search Employees" value={query}
                   onChange={(event) => { setQuery(event.target.value); setLimit(9); }} />
               </div>
-              <nav aria-label="More employees">
+              <nav aria-label="Employees">
                 {filtered.slice(0, limit).map((person) => (
-                  <Link key={person.id} to={`${DIRECTORY}/${encodeURIComponent(person.id)}`}>
+                  <Link
+                    key={person.id}
+                    to={`${DIRECTORY}/${encodeURIComponent(person.id)}`}
+                    aria-current={person.id === id ? 'page' : undefined}
+                  >
                     <ProfilePhoto src={person.avatar} className="xp-employee-profile-list-photo" />
                     <span><strong>{person.name}</strong><small>{person.role}</small></span>
                     <Icon node={765} />
