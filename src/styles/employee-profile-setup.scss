@@ -660,71 +660,91 @@
 
 /* ---------------------------------------------------------------- Home UI alignment */
 .xp-profile-setup {
-  --stat-border: #e3e9f4;
-  --stat-background: linear-gradient(155deg, #f2f7ff 0%, #fff 65%);
-  --stat-ink: #16243c;
-  --stat-label: #58677e;
-  --stat-accent: #1261c4;
+  background: #f2f2f7;
+  color: #1c1c1e;
 
-  background: #f3f6fb;
-  color: var(--stat-ink);
-
+  /* Floating dark glass stepper card matching Home sidebar */
   .xp-profile-stepper {
-    background: linear-gradient(180deg, #026ce7 0%, #0d4fb0 100%);
-    border-radius: 28px;
-    box-shadow: 0 12px 30px rgba(2, 108, 231, 0.22);
+    background: linear-gradient(180deg, #1a1c26f0, #0e0f16f2 52%, #1a2130ed);
+    border-radius: 30px;
+    backdrop-filter: blur(24px);
+    box-shadow: 0 12px 32px #05080f3d, inset 0 0 0 1px #ffffff29, inset 0 1px 2px #ffffff14;
+    color: #ffffff;
+
+    nav a {
+      &:hover { background: rgba(255, 255, 255, 0.08); }
+      &[aria-current] {
+        background: rgba(255, 255, 255, 0.14);
+        font-weight: 600;
+      }
+      &[aria-current] .xp-profile-step-icon {
+        background: #007aff;
+      }
+    }
   }
 
+  .xp-profile-heading h1 {
+    color: #1c1c1e;
+    font-size: 27px;
+    font-weight: 600;
+    letter-spacing: -0.8px;
+  }
+
+  .xp-profile-heading p {
+    color: #8e8e93;
+  }
+
+  /* Flat pure-white 25px cards matching home-page.scss */
   .xp-profile-card {
     background: #ffffff;
-    border: 1px solid var(--stat-border);
+    border: none;
     border-radius: 25px;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    box-shadow: none;
   }
 
   .xp-profile-review-intro {
-    background: var(--stat-background);
-    border: 1px solid var(--stat-border);
+    background: #f7f7fa;
+    border: none;
     border-radius: 22px;
     padding: 20px 22px;
 
-    h3 { color: var(--stat-ink); font-weight: 700; }
-    p { color: var(--stat-label); }
+    h3 { color: #1c1c1e; font-weight: 600; }
+    p { color: #8e8e93; }
   }
 
   .xp-profile-review-section {
     background: #ffffff;
-    border: 1px solid var(--stat-border);
+    border: 1px solid #f0f0f5;
     border-radius: 22px;
     padding: 20px 22px;
     margin-top: 16px;
 
     > header {
       padding-bottom: 12px;
-      border-bottom: 1px solid var(--stat-border);
+      border-bottom: 1px solid #f0f0f5;
       margin-bottom: 14px;
 
-      h4 { color: var(--stat-ink); font-weight: 700; }
+      h4 { color: #1c1c1e; font-weight: 600; }
       a {
-        background: #eff6ff;
-        color: #026ce7;
+        background: #f2f2f7;
+        color: #1c1c1e;
         border-radius: 100px;
         padding: 5px 14px;
-        font-weight: 600;
+        font-weight: 500;
         font-size: 13px;
 
-        &:hover { background: #dbeafe; }
+        &:hover { background: #e5e5ea; }
       }
     }
 
     dl > div {
-      background: #f8fbff;
-      border: 1px solid var(--stat-border);
+      background: #f7f7fa;
+      border: none;
       border-radius: 14px;
       padding: 10px 14px;
 
-      dt { color: var(--stat-label); font-size: 12px; font-weight: 500; }
-      dd { color: var(--stat-ink); font-weight: 600; }
+      dt { color: #8e8e93; font-size: 12px; font-weight: 500; }
+      dd { color: #1c1c1e; font-weight: 600; }
     }
   }
 }
