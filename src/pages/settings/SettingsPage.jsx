@@ -525,8 +525,10 @@ function PersonalSettings() {
 }
 
 function CompanySettings() {
-  const { showToast, hydrate } = useAuth();
+  const { showToast, hydrate, user } = useAuth();
+  const canEditCompany = Boolean(user?.isSuperAdmin);
   const [form, setForm] = useState({ name: '', legalName: '', sector: '', mobile: '', employeeCount: '' });
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api.get('/api/v1/hrms/settings/company').then((r) => {
@@ -536,23 +538,40 @@ function CompanySettings() {
 
   const save = async (e) => {
     e.preventDefault();
-    const res = await api.put('/api/v1/hrms/settings/company', form);
-    if (!res.data?.success) return showToast(res.data?.message || 'Failed to update company.', 'error');
-    await hydrate();
-    showToast('Company profile updated.', 'success');
+    if (!canEditCompany) {
+      return showToast('Only a Super Admin can edit the company profile.', 'error');
+    }
+    setSaving(true);
+    try {
+      const res = await api.put('/api/v1/hrms/settings/company', form);
+      if (!res.data?.success) return showToast(res.data?.message || 'Failed to update company.', 'error');
+      await hydrate();
+      showToast('Company profile updated.', 'success');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to update company.', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Card title="Company Profile" subtitle="Organization details shown across your workspace.">
       <form onSubmit={save} className="xp-stack">
+        {!canEditCompany && (
+          <div style={{ padding: '10px 14px', borderRadius: 10, background: '#fef3c7', color: '#92400e', fontSize: 13 }}>
+            Only a <strong>Super Admin</strong> can edit the company profile.
+          </div>
+        )}
         <div className="xp-grid-2">
-          <Input label="Company Name" value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <Input label="Legal Name" value={form.legalName || ''} onChange={(e) => setForm({ ...form, legalName: e.target.value })} />
-          <Input label="Sector" value={form.sector || ''} onChange={(e) => setForm({ ...form, sector: e.target.value })} />
-          <Input label="Phone" value={form.mobile || ''} onChange={(e) => setForm({ ...form, mobile: e.target.value })} />
-          <Input label="Employee Count" value={form.employeeCount || ''} onChange={(e) => setForm({ ...form, employeeCount: e.target.value })} />
+          <Input label="Company Name" disabled={!canEditCompany} value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <Input label="Legal Name" disabled={!canEditCompany} value={form.legalName || ''} onChange={(e) => setForm({ ...form, legalName: e.target.value })} />
+          <Input label="Sector" disabled={!canEditCompany} value={form.sector || ''} onChange={(e) => setForm({ ...form, sector: e.target.value })} />
+          <Input label="Phone" disabled={!canEditCompany} value={form.mobile || ''} onChange={(e) => setForm({ ...form, mobile: e.target.value })} />
+          <Input label="Employee Count" disabled={!canEditCompany} value={form.employeeCount || ''} onChange={(e) => setForm({ ...form, employeeCount: e.target.value })} />
         </div>
-        <div><Button type="submit">Save Company</Button></div>
+        {canEditCompany && (
+          <div><Button type="submit" loading={saving}>Save Company</Button></div>
+        )}
       </form>
     </Card>
   );

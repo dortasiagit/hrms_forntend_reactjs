@@ -217,6 +217,7 @@ export default function EmployeesPage() {
   const [departments, setDepartments] = useState([]);
   const [availableSites, setAvailableSites] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -294,6 +295,7 @@ export default function EmployeesPage() {
         setEmployees(empRes.data.employees || []);
         setAvailableSites(empRes.data.sites || []);
         setIsAdmin(Boolean(empRes.data.isAdmin));
+        setIsSuperAdmin(Boolean(empRes.data.isSuperAdmin));
         setLoadError('');
       } else {
         setLoadError(empRes.data?.message || 'Could not load the employees.');
@@ -1208,7 +1210,8 @@ export default function EmployeesPage() {
             <MapPin size={15} />
             <span>Assign Working Site</span>
           </button>
-          {!activeActionEmp.isAdminRow && (
+          {!activeActionEmp.isAdminRow &&
+            (isSuperAdmin || !activeActionEmp.loginRole || activeActionEmp.loginRole === 'Employee') && (
             <button
               type="button"
               role="menuitem"
@@ -1225,15 +1228,19 @@ export default function EmployeesPage() {
             </button>
           )}
           <div className="actionMenuDivider" />
-          <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Terminated')}>
-            <UserMinus size={15} />
-            <span>Terminate</span>
-          </button>
-          <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Blocked')}>
-            <UserX size={15} />
-            <span>Block</span>
-          </button>
-          {!activeActionEmp.isAdminRow && (
+          {(isSuperAdmin || !activeActionEmp.loginRole || activeActionEmp.loginRole === 'Employee') && (
+            <>
+              <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Terminated')}>
+                <UserMinus size={15} />
+                <span>Terminate</span>
+              </button>
+              <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Blocked')}>
+                <UserX size={15} />
+                <span>Block</span>
+              </button>
+            </>
+          )}
+          {!activeActionEmp.isAdminRow && isSuperAdmin && (
             <>
               <div className="actionMenuDivider" />
               <button
@@ -1347,8 +1354,13 @@ export default function EmployeesPage() {
             label="Login Role"
             value={loginRole}
             onChange={(e) => setLoginRole(e.target.value)}
-            options={['Employee', 'Admin']}
+            options={isSuperAdmin ? ['Employee', 'Admin', 'Super Admin'] : ['Employee']}
           />
+          {!isSuperAdmin && (
+            <p className="xp-muted" style={{ margin: 0, fontSize: 12 }}>
+              Only a Super Admin can promote or manage Admin / Super Admin accounts.
+            </p>
+          )}
           <div className="xp-row" style={{ justifyContent: 'flex-end' }}>
             <Button variant="secondary" onClick={() => setLoginModalEmp(null)}>Cancel</Button>
             <Button type="submit" loading={savingLogin}>Save Login Password</Button>
