@@ -160,6 +160,8 @@ export default function EmployeeProfilePage() {
   const [records, setRecords] = useState(null);
   const [recordError, setRecordError] = useState('');
   const [siteCount, setSiteCount] = useState(null);
+  const [employmentHistory, setEmploymentHistory] = useState([]);
+  const [totalExpYears, setTotalExpYears] = useState(0);
   const [month, setMonth] = useState(() => format(new Date(), 'yyyy-MM'));
 
   useEffect(() => {
@@ -192,6 +194,14 @@ export default function EmployeeProfilePage() {
     }).catch((cause) => {
       if (!controller.signal.aborted) setError(cause.response?.data?.message || cause.message || 'Could not load the profile.');
     });
+    api.get(`/api/v1/hrms/employees/${encodeURIComponent(id)}/employment-history`, options)
+      .then(({ data }) => {
+        if (!controller.signal.aborted && data?.success) {
+          setEmploymentHistory(data.entries || []);
+          setTotalExpYears(Number(data.totalExperienceYears || 0));
+        }
+      })
+      .catch(() => {});
     Promise.allSettled([
       api.get(`/api/v1/hrms/employees/${encodeURIComponent(id)}/documents`, options),
       api.get('/api/v1/hrms/private-files', { ...options, params: { employeeId: id } }),
@@ -280,8 +290,7 @@ export default function EmployeeProfilePage() {
     ['Address', [details.address_line1, details.address_line2, details.postal_code].filter(Boolean).join(', ') || employee?.address, House, false],
   ];
   const salary = details.basic_salary != null && details.basic_salary !== ''
-    ? [Number.isFinite(Number(details.basic_salary)) ? Number(details.basic_salary).toLocaleString('en-SG', { maximumFractionDigits: 2 }) : details.basic_salary,
-      details.salary_currency || details.currency].filter(Boolean).join(' ')
+    ? `SGD ${Number.isFinite(Number(details.basic_salary)) ? Number(details.basic_salary).toLocaleString('en-SG', { maximumFractionDigits: 2 }) : details.basic_salary}`
     : '';
   const filtered = [...people]
     .sort((a, b) => String(a.id || '').localeCompare(String(b.id || ''), undefined, { numeric: true }))
@@ -384,7 +393,8 @@ export default function EmployeeProfilePage() {
 
   const personalFields = [
     ['Full Name', name, 795],
-    ['Legal Name', details.legal_name, 795],
+    ['Legal Name (Official)', details.legal_name, 795],
+    ['Preferred Name', details.preferred_name, 795],
     ['Passport Number', details.passport_number, 923],
     ['Gender', details.gender || employee?.gender, 825],
     ['Date of Birth', profileDate(details.date_of_birth || employee?.dateOfBirth), 807],
@@ -392,6 +402,10 @@ export default function EmployeeProfilePage() {
     ['Marital Status', details.marital_status, 867],
     ['Languages Known', details.languages_known || details.preferred_language, 881],
     ['Residential Status', details.residency_status, 898],
+    ...(details.work_pass_type ? [['Work Pass Type', details.work_pass_type, 923]] : []),
+    ...(details.pr_effective_date ? [['PR Effective Date', profileDate(details.pr_effective_date), 807]] : []),
+    ...(details.cpf_contribution_config ? [['CPF Arrangement', details.cpf_contribution_config, 898]] : []),
+    ...(details.fwl_applicability === 'Yes' ? [['Foreign Worker Levy', details.fwl_rate_value ? `SGD ${details.fwl_rate_value}/mo` : 'Applicable', 898]] : []),
     ['Blood Group', details.blood_group, 830],
   ];
   const empStatus = details.employment_status || employee?.status;
@@ -404,10 +418,10 @@ export default function EmployeeProfilePage() {
     ['Date Joined', profileDate(joined), <HugeSvg name="joined" />],
     ['Work Location', details.work_location || employee?.site, <HugeSvg name="location" />],
     ['Employee Level', details.employee_level || details.employee_grade, <HugeSvg name="level" />],
-    ['Job Experience', details.job_experience, <HugeSvg name="experience" />],
+    ['Job Experience', employmentHistory.length > 0 ? `${totalExpYears} yrs (${employmentHistory.length} records)` : details.job_experience, <HugeSvg name="experience" />],
     ['Shift Start Time', details.shift_start_time ? displayShiftTime(details.shift_start_time) : '', <HugeSvg name="shift" />],
     ['Shift End Time', details.shift_end_time ? displayShiftTime(details.shift_end_time) : '', <HugeSvg name="hours" />],
-    ...(isAdmin ? [['Salary', salary, <HugeSvg name="salary" />]] : []),
+    ...(isAdmin ? [['Salary (SGD)', salary, <HugeSvg name="salary" />]] : []),
   ];
   const safeMapLink = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '');
   const emergencyFields = [
@@ -514,33 +528,58 @@ export default function EmployeeProfilePage() {
                           <h3>Residential Address</h3>
                           <dl>
                             <ProfileDetail
-                              label="Current Residential Address"
+                              label="Singapore Residential Address"
                               value={
-                                safeMapLink(details.current_address_map_link) ? (
-                                  <>
-                                    {details.address_line1 || employee.address || 'Address provided'}{' '}
-                                    <a href={safeMapLink(details.current_address_map_link)} target="_blank" rel="noreferrer" className="xp-auth-link" style={{ fontSize: 12, marginLeft: 6 }}>
-                                      View on maps ↗
-                                    </a>
-                                  </>
-                                ) : (details.address_line1 || employee.address)
+                                (() => {
+                                  const structured = [
+                                    details.block_house_no,
+                                    details.street_name,
+                                    details.unit_number,
+                                    details.postal_code ? `Singapore ${details.postal_code}` : '',
+                                  ].filter(Boolean).join(', ');
+                                  const text = structured || details.address_line1 || employee.address;
+                                  return safeMapLink(details.current_address_map_link) ? (
+                                    <>
+                                      {text || 'Address provided'}{' '}
+                                      <a href={safeMapLink(details.current_address_map_link)} target="_blank" rel="noreferrer" className="xp-auth-link" style={{ fontSize: 12, marginLeft: 6 }}>
+                                        View on maps ↗
+                                      </a>
+                                    </>
+                                  ) : text;
+                                })()
                               }
                             />
-                            <ProfileDetail
-                              label="Previous Residential Address"
-                              value={
-                                safeMapLink(details.previous_address_map_link) ? (
-                                  <>
-                                    {details.previous_address || 'Address provided'}{' '}
-                                    <a href={safeMapLink(details.previous_address_map_link)} target="_blank" rel="noreferrer" className="xp-auth-link" style={{ fontSize: 12, marginLeft: 6 }}>
-                                      View on maps ↗
-                                    </a>
-                                  </>
-                                ) : details.previous_address
-                              }
-                            />
+                            {(details.overseas_address_line1 || details.overseas_country) && (
+                              <ProfileDetail
+                                label="Permanent Overseas Address"
+                                value={[
+                                  details.overseas_address_line1,
+                                  details.overseas_city,
+                                  details.overseas_state_province,
+                                  details.overseas_postal_code,
+                                  details.overseas_country,
+                                ].filter(Boolean).join(', ')}
+                              />
+                            )}
                           </dl>
                         </section>
+
+                        {employmentHistory.length > 0 && (
+                          <section className="xp-employee-profile-address">
+                            <h3>Employment History ({totalExpYears} yrs total)</h3>
+                            <ul className="xp-employee-profile-records" style={{ marginTop: 8 }}>
+                              {employmentHistory.map((item) => (
+                                <li key={item.id} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                                  <strong>{item.designation} · {item.employerName}</strong>
+                                  <span>
+                                    {item.country}{item.industry ? ` · ${item.industry}` : ''} · {item.startDate} to {item.isOngoing ? 'Present' : (item.endDate || '—')}
+                                  </span>
+                                  {item.responsibilities && <small style={{ color: '#636366' }}>{item.responsibilities}</small>}
+                                </li>
+                              ))}
+                            </ul>
+                          </section>
+                        )}
 
                         <section className="xp-employee-profile-address">
                           <h3>Contact &amp; Emergency Details</h3>

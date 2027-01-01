@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, Lock, User, KeyRound, Smartphone, Fingerprint, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, User, KeyRound, Smartphone, Fingerprint, ShieldCheck, ArrowLeft, Building2 } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -13,11 +13,29 @@ export function LoginPage() {
   const navigate = useNavigate();
   const { applyAuthResult, showToast } = useAuth();
 
-  const [mode, setMode] = useState(modeParam === 'email-otp' ? 'otp' : 'password');
+  const [mode, setMode] = useState(
+    modeParam === 'email-otp' ? 'otp' : modeParam === 'employee' ? 'employee' : 'password'
+  );
   const [email, setEmail] = useState(params.get('email') || '');
   const [password, setPassword] = useState('');
+  const [companies, setCompanies] = useState([]);
+  const [companyId, setCompanyId] = useState('');
+  const [companiesLoading, setCompaniesLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (mode !== 'employee' || companies.length > 0) return;
+    setCompaniesLoading(true);
+    api.get('/api/v1/auth/authentication/login/companies')
+      .then((res) => {
+        const list = res.data?.companies || [];
+        setCompanies(list);
+        if (list.length === 1) setCompanyId(list[0].id);
+      })
+      .catch(() => {})
+      .finally(() => setCompaniesLoading(false));
+  }, [mode, companies.length]);
 
   const handleAfterAuth = (data) => {
     applyAuthResult(data);
@@ -41,6 +59,20 @@ export function LoginPage() {
         }
         showToast(res.data.message || 'Verification code sent.', 'success');
         navigate(`/verify-otp?email=${encodeURIComponent(email)}&purpose=email`);
+        return;
+      }
+
+      if (mode === 'employee') {
+        if (!companyId) {
+          setError('Please select your company.');
+          return;
+        }
+        const res = await api.post('/api/v1/auth/authentication/employee-login', { companyId, email, password });
+        if (!res.data?.success) {
+          setError(res.data?.message || 'Invalid company, email, or password.');
+          return;
+        }
+        handleAfterAuth(res.data);
         return;
       }
 
@@ -116,6 +148,15 @@ export function LoginPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={mode === 'employee'}
+          className={`xp-segmented-btn ${mode === 'employee' ? 'xp-segmented-btn--active' : ''}`}
+          onClick={() => { setError(''); setMode('employee'); }}
+        >
+          <Building2 size={14} /> Company Login
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={mode === 'otp'}
           className={`xp-segmented-btn ${mode === 'otp' ? 'xp-segmented-btn--active' : ''}`}
           onClick={() => { setError(''); setMode('otp'); }}
@@ -127,6 +168,27 @@ export function LoginPage() {
       {error && <div className="xp-auth-alert">{error}</div>}
 
       <form onSubmit={onSubmit} className="xp-stack" style={{ gap: 15 }}>
+        {mode === 'employee' && (
+          <div className="xp-field">
+            <label htmlFor="login-company" className="xp-label">Company <span className="xp-req">*</span></label>
+            <div className="xp-input-wrap">
+              <Building2 size={16} className="xp-input-icon" aria-hidden="true" />
+              <select
+                id="login-company"
+                className="xp-input"
+                style={{ paddingLeft: 38 }}
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+                required
+              >
+                <option value="">{companiesLoading ? 'Loading companies…' : 'Select your company'}</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
         <Input
           id="email"
           label="Work Email"

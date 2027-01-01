@@ -259,6 +259,7 @@ export default function EmployeesPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const [form, setForm] = useState({
+    employeeNumber: '',
     firstName: '',
     lastName: '',
     email: '',
@@ -270,10 +271,18 @@ export default function EmployeesPage() {
     siteIds: [],
     status: 'Active',
     joinedDate: new Date().toISOString().slice(0, 10),
+    residencyStatus: '',
+    workPassType: '',
+    fwlApplicability: 'No',
+    fwlRateValue: '',
     createLogin: true,
     loginRole: 'Employee',
     tempPassword: '',
   });
+  const [siteDropdownOpen, setSiteDropdownOpen] = useState(false);
+  const [siteSearch, setSiteSearch] = useState('');
+  const [employeeIdError, setEmployeeIdError] = useState('');
+  const siteDropdownRef = useRef(null);
   const [saving, setSaving] = useState(false);
   const [roleDraft, setRoleDraft] = useState(null);
   const [isCreatingRole, setIsCreatingRole] = useState(false);
@@ -335,8 +344,29 @@ export default function EmployeesPage() {
     setOnboardCelebrating(false);
     setOnboardResult(null);
     setRoleDraft(null);
+    setEmployeeIdError('');
+    setSiteDropdownOpen(false);
+    setSiteSearch('');
     setOnboardOpen(true);
+    api.get('/api/v1/hrms/employees/next-id')
+      .then((res) => {
+        if (res.data?.success && res.data.nextId) {
+          setForm((prev) => (prev.employeeNumber ? prev : { ...prev, employeeNumber: res.data.nextId }));
+        }
+      })
+      .catch(() => {});
   };
+
+  useEffect(() => {
+    if (!siteDropdownOpen) return undefined;
+    const onOutside = (e) => {
+      if (siteDropdownRef.current && !siteDropdownRef.current.contains(e.target)) {
+        setSiteDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [siteDropdownOpen]);
 
   useEffect(() => {
     if (!onboardCelebrating || !onboardOpen || !lottieContainerRef.current) return;
@@ -495,7 +525,7 @@ export default function EmployeesPage() {
   const suggestionSub = (emp) => {
     const q = searchQuery.trim().toLowerCase();
     if (String(emp.email || '').toLowerCase().includes(q)) return { text: emp.email, highlight: true };
-    if (String(emp.id || '').toLowerCase().includes(q)) return { text: emp.id, highlight: true };
+    if (String(emp.employeeNumber || emp.id || '').toLowerCase().includes(q)) return { text: emp.employeeNumber || emp.id, highlight: true };
     return { text: emp.role || 'Team Member', highlight: false };
   };
 
@@ -622,10 +652,16 @@ export default function EmployeesPage() {
     if (form.createLogin && form.tempPassword && form.tempPassword.length < 8) {
       return showToast('Password must be at least 8 characters.', 'error');
     }
+    setEmployeeIdError('');
     setSaving(true);
     try {
       const res = await api.post('/api/v1/hrms/employees', form);
-      if (!res.data?.success) return showToast(res.data?.message || 'Failed to onboard employee.', 'error');
+      if (!res.data?.success) {
+        if (res.data?.code === 'DUPLICATE_EMPLOYEE_ID' || res.data?.code === 'INVALID_EMPLOYEE_ID') {
+          setEmployeeIdError(res.data.message);
+        }
+        return showToast(res.data?.message || 'Failed to onboard employee.', 'error');
+      }
       const emp = res.data.employee;
       let siteWarning = false;
       if (form.siteIds?.length > 0) {
@@ -654,6 +690,7 @@ export default function EmployeesPage() {
       setOnboardCelebrating(true);
       setOnboardConfirmed(false);
       setForm({
+        employeeNumber: '',
         firstName: '',
         lastName: '',
         email: '',
@@ -665,13 +702,24 @@ export default function EmployeesPage() {
         siteIds: [],
         status: 'Active',
         joinedDate: new Date().toISOString().slice(0, 10),
+        residencyStatus: '',
+        workPassType: '',
+        fwlApplicability: 'No',
+        fwlRateValue: '',
         createLogin: true,
         loginRole: 'Employee',
         tempPassword: '',
       });
+      setSiteDropdownOpen(false);
+      setSiteSearch('');
+      setEmployeeIdError('');
       load();
     } catch (err) {
-      showToast(err?.response?.data?.message || 'Failed to onboard employee.', 'error');
+      const errData = err?.response?.data;
+      if (errData?.code === 'DUPLICATE_EMPLOYEE_ID' || errData?.code === 'INVALID_EMPLOYEE_ID') {
+        setEmployeeIdError(errData.message);
+      }
+      showToast(errData?.message || 'Failed to onboard employee.', 'error');
     } finally {
       setSaving(false);
     }
@@ -1032,11 +1080,11 @@ export default function EmployeesPage() {
                   </div>
 
                   <div className="directoryContact">
-                    <span className="cellTruncateText" title={emp.employeeId || emp.id}>{emp.employeeId || emp.id || '—'}</span>
-                    {(emp.employeeId || emp.id) && (
+                    <span className="cellTruncateText" title={emp.employeeNumber || emp.employeeId || emp.id}>{emp.employeeNumber || emp.employeeId || emp.id || '—'}</span>
+                    {(emp.employeeNumber || emp.employeeId || emp.id) && (
                       <button
                         type="button"
-                        onClick={() => copyContact(emp.employeeId || emp.id)}
+                        onClick={() => copyContact(emp.employeeNumber || emp.employeeId || emp.id)}
                         aria-label={`Copy employee ID for ${emp.name}`}
                         title="Copy employee ID"
                       >
@@ -1529,38 +1577,243 @@ export default function EmployeesPage() {
                     onValueChange={(phone) => setForm((current) => ({ ...current, phone }))} />
                   <Input id="ojd" label="Joined Date" type="date" value={form.joinedDate} onChange={(e) => setForm({ ...form, joinedDate: e.target.value })} />
                 </div>
-                <DownwardSelect id="ost" label="Employment Status" value={form.status} onChange={(val) => setForm({ ...form, status: val })} options={['Active', 'Probation']} />
-                {availableSites.length > 0 && (
-                  <div className="xp-stack" style={{ gap: 6 }}>
-                    <span className="xp-label">Working Site(s)</span>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {availableSites.map((s) => {
-                        const checked = (form.siteIds || []).includes(s.id);
-                        return (
-                          <label
-                            key={s.id}
-                            className="xp-row-between xp-selection-card"
-                          >
-                            <div className="xp-row" style={{ gap: 8 }}>
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setForm((prev) => ({
-                                    ...prev,
-                                    siteIds: checked
-                                      ? prev.siteIds.filter((id) => id !== s.id)
-                                      : [...(prev.siteIds || []), s.id],
-                                  }))
-                                }
-                              />
-                              <span>{s.name}</span>
-                            </div>
-                            <Badge tone={s.mode === 'MANUAL' ? 'neutral' : 'primary'}>{s.mode || 'GPS'}</Badge>
-                          </label>
-                        );
-                      })}
+                <div className="xp-grid-2">
+                  <div className="xp-field">
+                    <Input
+                      id="oeid"
+                      label="Employee ID"
+                      placeholder="e.g. EMP-006"
+                      value={form.employeeNumber}
+                      onChange={(e) => {
+                        setEmployeeIdError('');
+                        setForm({ ...form, employeeNumber: e.target.value });
+                      }}
+                    />
+                    {employeeIdError && (
+                      <span role="alert" style={{ color: '#dc2626', fontSize: 12, marginTop: 4, display: 'block' }}>
+                        {employeeIdError}
+                      </span>
+                    )}
+                  </div>
+                  <DownwardSelect id="ost" label="Employment Status" value={form.status} onChange={(val) => setForm({ ...form, status: val })} options={['Active', 'Probation']} />
+                </div>
+                <div className="xp-grid-2">
+                  <DownwardSelect
+                    id="ors"
+                    label="Classification / Residency"
+                    value={form.residencyStatus}
+                    onChange={(val) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        residencyStatus: val,
+                        ...(val === 'Foreign Employee'
+                          ? {}
+                          : { workPassType: '', fwlApplicability: 'No', fwlRateValue: '' }),
+                      }))
+                    }
+                    options={[
+                      { value: '', label: 'Set later in profile setup' },
+                      { value: 'Singapore Citizen', label: 'Singapore Citizen (Local · CPF)' },
+                      { value: 'Singapore PR', label: 'Singapore PR (Local · CPF)' },
+                      { value: 'Foreign Employee', label: 'Foreign Employee (Pass · Levy)' },
+                    ]}
+                  />
+                  {form.residencyStatus === 'Foreign Employee' ? (
+                    <DownwardSelect
+                      id="owp"
+                      label="Work Pass Type"
+                      value={form.workPassType}
+                      onChange={(val) => setForm((prev) => ({ ...prev, workPassType: val }))}
+                      options={[
+                        { value: '', label: 'Select pass type' },
+                        'EP',
+                        'S Pass',
+                        'Work Permit',
+                        'DP',
+                        'LTVP',
+                        'Other',
+                      ]}
+                    />
+                  ) : (
+                    <div className="xp-field">
+                      <span className="xp-label">Statutory Rule</span>
+                      <div style={{ padding: '10px 12px', borderRadius: 12, background: '#f7f7fa', fontSize: 12.5, color: '#636366' }}>
+                        {form.residencyStatus === 'Singapore Citizen' || form.residencyStatus === 'Singapore PR'
+                          ? 'CPF applies using active rate table & DOB (no levy).'
+                          : 'Choose Local or Foreign to pre-configure CPF / Levy.'}
+                      </div>
                     </div>
+                  )}
+                </div>
+                {form.residencyStatus === 'Foreign Employee' && (
+                  <div className="xp-grid-2" style={{ alignItems: 'end' }}>
+                    <label className="xp-row" style={{ gap: 8, cursor: 'pointer', fontSize: 13.5, paddingBottom: 10 }}>
+                      <input
+                        type="checkbox"
+                        checked={form.fwlApplicability === 'Yes'}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            fwlApplicability: e.target.checked ? 'Yes' : 'No',
+                            ...(e.target.checked ? {} : { fwlRateValue: '' }),
+                          }))
+                        }
+                      />
+                      <span>Foreign Worker Levy applies</span>
+                    </label>
+                    {form.fwlApplicability === 'Yes' && (
+                      <Input
+                        id="ofwl"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        label="Monthly Levy (SGD)"
+                        placeholder="e.g. 450.00"
+                        value={form.fwlRateValue}
+                        onChange={(e) => setForm((prev) => ({ ...prev, fwlRateValue: e.target.value }))}
+                      />
+                    )}
+                  </div>
+                )}
+                {availableSites.length > 0 && (
+                  <div className="xp-field" ref={siteDropdownRef} style={{ position: 'relative' }}>
+                    <span className="xp-label">Working Site(s)</span>
+                    <button
+                      type="button"
+                      className="xp-input"
+                      aria-expanded={siteDropdownOpen}
+                      aria-haspopup="listbox"
+                      onClick={() => setSiteDropdownOpen((o) => !o)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        minHeight: 42,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flex: 1 }}>
+                        {(form.siteIds || []).length === 0 ? (
+                          <span style={{ color: '#8e8e93' }}>Select working site(s)</span>
+                        ) : (
+                          availableSites
+                            .filter((s) => (form.siteIds || []).includes(s.id))
+                            .map((s) => (
+                              <span
+                                key={s.id}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  background: '#e8f1ff',
+                                  color: '#0055cc',
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {s.name}
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-label={`Remove ${s.name}`}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      siteIds: (prev.siteIds || []).filter((id) => id !== s.id),
+                                    }));
+                                  }}
+                                  onKeyDown={(ev) => {
+                                    if (ev.key === 'Enter' || ev.key === ' ') {
+                                      ev.stopPropagation();
+                                      ev.preventDefault();
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        siteIds: (prev.siteIds || []).filter((id) => id !== s.id),
+                                      }));
+                                    }
+                                  }}
+                                  style={{ cursor: 'pointer', opacity: 0.75 }}
+                                >
+                                  ×
+                                </span>
+                              </span>
+                            ))
+                        )}
+                      </span>
+                      <ChevronDown size={16} style={{ flexShrink: 0, opacity: 0.6, transform: siteDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+                    </button>
+                    {siteDropdownOpen && (
+                      <div
+                        role="listbox"
+                        aria-multiselectable="true"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: 'calc(100% + 4px)',
+                          zIndex: 60,
+                          background: '#fff',
+                          border: '1px solid #e5e5ea',
+                          borderRadius: 14,
+                          boxShadow: '0 12px 28px rgba(0,0,0,0.12)',
+                          padding: 8,
+                          maxHeight: 220,
+                          overflowY: 'auto',
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="xp-input"
+                          placeholder="Search working sites…"
+                          value={siteSearch}
+                          onChange={(e) => setSiteSearch(e.target.value)}
+                          style={{ marginBottom: 6, height: 34, fontSize: 13 }}
+                        />
+                        {availableSites
+                          .filter((s) => !siteSearch.trim() || String(s.name || '').toLowerCase().includes(siteSearch.trim().toLowerCase()))
+                          .map((s) => {
+                            const checked = (form.siteIds || []).includes(s.id);
+                            return (
+                              <label
+                                key={s.id}
+                                className="xp-row-between"
+                                style={{
+                                  padding: '8px 10px',
+                                  borderRadius: 10,
+                                  cursor: 'pointer',
+                                  background: checked ? '#f0f6ff' : 'transparent',
+                                }}
+                              >
+                                <div className="xp-row" style={{ gap: 8 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        siteIds: checked
+                                          ? prev.siteIds.filter((id) => id !== s.id)
+                                          : [...(prev.siteIds || []), s.id],
+                                      }))
+                                    }
+                                  />
+                                  <span style={{ fontSize: 13.5 }}>{s.name}</span>
+                                </div>
+                                <Badge tone={s.mode === 'MANUAL' ? 'neutral' : 'primary'}>{s.mode || 'GPS'}</Badge>
+                              </label>
+                            );
+                          })}
+                        {availableSites.filter((s) => !siteSearch.trim() || String(s.name || '').toLowerCase().includes(siteSearch.trim().toLowerCase())).length === 0 && (
+                          <div style={{ padding: 10, fontSize: 13, color: '#8e8e93', textAlign: 'center' }}>No matching sites.</div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 {/* Login Account & Password Section */}

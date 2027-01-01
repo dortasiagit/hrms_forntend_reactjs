@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, parsePath, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { BriefcaseBusiness, ClipboardCheck, Contact, MapPin, Upload, UserRound } from 'lucide-react';
+import { BriefcaseBusiness, ClipboardCheck, Contact, MapPin, Paperclip, Plus, Trash2, Upload, UserRound } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import { api, uploadFile } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -16,27 +16,20 @@ const countries = (() => {
   return [...new Set([...letters].flatMap((first) => [...letters].map((last) => names.of(first + last))).filter(Boolean))].sort();
 })();
 
-const CURRENCIES = [
-  { value: 'SGD', label: 'SGD — Singapore Dollar' },
-  { value: 'USD', label: 'USD — US Dollar' },
-  { value: 'EUR', label: 'EUR — Euro' },
-  { value: 'GBP', label: 'GBP — British Pound' },
-  { value: 'MYR', label: 'MYR — Malaysian Ringgit' },
-  { value: 'INR', label: 'INR — Indian Rupee' },
-  { value: 'AUD', label: 'AUD — Australian Dollar' },
-  { value: 'CAD', label: 'CAD — Canadian Dollar' },
-  { value: 'JPY', label: 'JPY — Japanese Yen' },
-  { value: 'CNY', label: 'CNY — Chinese Yuan' },
-  { value: 'HKD', label: 'HKD — Hong Kong Dollar' },
-  { value: 'KRW', label: 'KRW — South Korean Won' },
-  { value: 'IDR', label: 'IDR — Indonesian Rupiah' },
-  { value: 'PHP', label: 'PHP — Philippine Peso' },
-  { value: 'THB', label: 'THB — Thai Baht' },
-  { value: 'VND', label: 'VND — Vietnamese Dong' },
-  { value: 'AED', label: 'AED — UAE Dirham' },
-  { value: 'CHF', label: 'CHF — Swiss Franc' },
-  { value: 'NZD', label: 'NZD — New Zealand Dollar' },
-];
+const RESIDENCY_OPTIONS = ['Singapore Citizen', 'Singapore PR', 'Foreign Employee'];
+const WORK_PASS_OPTIONS = ['EP', 'S Pass', 'Work Permit', 'DP', 'LTVP', 'Other'];
+
+function normalizeLegacyResidency(rawResidency, rawPass) {
+  const s = String(rawResidency || '').trim().toLowerCase();
+  if (!s) return { residency_status: '', work_pass_type: String(rawPass || '').trim() };
+  if (s.includes('citizen')) return { residency_status: 'Singapore Citizen', work_pass_type: '' };
+  if (s === 'pr' || /\bpr\b/.test(s) || s.includes('permanent')) return { residency_status: 'Singapore PR', work_pass_type: '' };
+  if (s === 'employment pass' || s === 'ep') return { residency_status: 'Foreign Employee', work_pass_type: String(rawPass || 'EP').trim() };
+  if (s === 's pass' || s === 'spass') return { residency_status: 'Foreign Employee', work_pass_type: String(rawPass || 'S Pass').trim() };
+  if (s === 'work permit' || s === 'wp') return { residency_status: 'Foreign Employee', work_pass_type: String(rawPass || 'Work Permit').trim() };
+  if (s.includes('foreign')) return { residency_status: 'Foreign Employee', work_pass_type: String(rawPass || '').trim() };
+  return { residency_status: '', work_pass_type: String(rawPass || '').trim() };
+}
 
 function formatSalaryInput(raw) {
   const cleaned = String(raw || '').replace(/[^\d.]/g, '');
@@ -49,28 +42,39 @@ function formatSalaryInput(raw) {
 }
 
 const STEPS = [
-  { key: 'personal', title: 'Personal Details', description: 'Enter the employee’s personal and identity details.', fields: [
+  { key: 'personal', title: 'Personal Details', description: 'Enter the employee’s personal, identity, and residency classification details.', fields: [
     { key: 'full_name', label: 'Full Name', placeholder: 'Enter full name', required: true },
-    { key: 'legal_name', label: 'Legal Name', placeholder: 'Enter legal name' },
+    { key: 'legal_name', label: 'Legal Name (Official)', placeholder: 'Exact name per NRIC / Passport' },
+    { key: 'preferred_name', label: 'Preferred Name', placeholder: 'Everyday display name (optional)' },
     { key: 'passport_number', label: 'Passport Number', placeholder: 'Enter passport number' },
-    { key: 'profile_passport', label: PROFILE_DOCUMENTS.profile_passport, type: 'attachment' },
     { key: 'gender', label: 'Gender', placeholder: 'Select gender', options: ['Male', 'Female', 'Other'] },
     { key: 'date_of_birth', label: 'Date of Birth', type: 'date' },
     { key: 'nationality', label: 'Nationality', placeholder: 'Select nationality', options: countries },
     { key: 'marital_status', label: 'Marital Status', placeholder: 'Select marital status', options: ['Single', 'Married', 'Divorced', 'Widowed'] },
     { key: 'languages_known', label: 'Languages Known', placeholder: 'Enter languages known' },
-    { key: 'residency_status', label: 'Residential Status', placeholder: 'Select residential status', options: ['Citizen', 'Permanent Resident', 'Employment Pass', 'S Pass', 'Work Permit', 'Other'] },
     { key: 'blood_group', label: 'Blood Group', placeholder: 'Select blood group', options: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] },
-    { key: 'profile_residential_status', label: PROFILE_DOCUMENTS.profile_residential_status, type: 'attachment' },
+    { key: 'residency_status', sectionTitle: 'Residency, CPF & Levy Classification', label: 'Residential Status', placeholder: 'Select residential status', options: RESIDENCY_OPTIONS },
+    { key: 'pr_effective_date', label: 'PR Effective Date', type: 'date', showWhen: (f) => f.residency_status === 'Singapore PR' },
+    { key: 'cpf_contribution_config', label: 'CPF Arrangement', placeholder: 'Select arrangement', options: ['FULL', 'GRADUATED'], showWhen: (f) => f.residency_status === 'Singapore PR' },
+    { key: 'work_pass_type', label: 'Work Pass Type', placeholder: 'Select pass type', options: WORK_PASS_OPTIONS, showWhen: (f) => f.residency_status === 'Foreign Employee' },
+    { key: 'fwl_applicability', label: 'Foreign Worker Levy Applicable?', placeholder: 'Select', options: ['No', 'Yes'], showWhen: (f) => f.residency_status === 'Foreign Employee' },
+    { key: 'fwl_rate_value', label: 'Monthly Levy Amount (SGD)', type: 'salary', placeholder: 'e.g. 450.00', showWhen: (f) => f.residency_status === 'Foreign Employee' && f.fwl_applicability === 'Yes' },
   ] },
-  { key: 'address', title: 'Residential Address', description: 'Enter current and previous residential addresses.', fields: [
-    { key: 'address_line1', label: 'Current Residential Address', placeholder: 'Enter current residential address' },
-    { key: 'current_address_map_link', label: 'Current Address Location Link', type: 'url', placeholder: 'Paste Google Maps or Apple Maps link' },
-    { key: 'previous_address', label: 'Previous Residential Address', placeholder: 'Enter previous residential address' },
-    { key: 'previous_address_map_link', label: 'Previous Address Location Link', type: 'url', placeholder: 'Paste Google Maps or Apple Maps link' },
+  { key: 'address', title: 'Residential Address', description: 'Enter the employee’s current Singapore residential address.', fields: [
+    { key: 'block_house_no', label: 'Block / House No.', placeholder: 'e.g. 123', requiredForForeign: true },
+    { key: 'street_name', label: 'Street Name', placeholder: 'e.g. Woodlands Drive 14', requiredForForeign: true },
+    { key: 'unit_number', label: 'Unit Number', placeholder: 'e.g. #05-12' },
+    { key: 'postal_code', label: 'Singapore Postal Code', type: 'digits', placeholder: '6-digit postal code', requiredForForeign: true },
+    { key: 'address_line1', label: 'Full Address Line', placeholder: 'Enter full residential address' },
+    { key: 'current_address_map_link', label: 'Location Link', type: 'url', placeholder: 'Paste Google Maps or Apple Maps link' },
+    { key: 'overseas_address_line1', sectionTitle: 'Permanent Overseas Address (Optional)', label: 'Overseas Address Line', placeholder: 'Street address', showWhen: (f) => f.residency_status === 'Foreign Employee' },
+    { key: 'overseas_city', label: 'City / District', placeholder: 'Enter city or district', showWhen: (f) => f.residency_status === 'Foreign Employee' },
+    { key: 'overseas_state_province', label: 'State / Province', placeholder: 'Enter state or province', showWhen: (f) => f.residency_status === 'Foreign Employee' },
+    { key: 'overseas_postal_code', label: 'Overseas Postal Code', placeholder: 'Enter postal code', showWhen: (f) => f.residency_status === 'Foreign Employee' },
+    { key: 'overseas_country', label: 'Country', placeholder: 'Select country', options: countries, showWhen: (f) => f.residency_status === 'Foreign Employee' },
   ] },
-  { key: 'employment', title: 'Work Details', description: 'Add the employee’s role, compensation, and work arrangements.', fields: [
-    { key: 'employee_number', label: 'Employee ID', placeholder: 'Enter employee ID' },
+  { key: 'employment', title: 'Work Details', description: 'Add the employee’s role, compensation (SGD), shift timings, and prior employment history.', fields: [
+    { key: 'employee_number', label: 'Employee ID', placeholder: 'Enter unique employee ID' },
     { key: 'main_department', label: 'Department', placeholder: 'Select department', source: 'departments' },
     { key: 'designation', label: 'Designation', placeholder: 'Enter designation', required: true },
     { key: 'reporting_manager', label: 'Reporting Manager', placeholder: 'Select reporting manager', source: 'managers' },
@@ -78,9 +82,7 @@ const STEPS = [
     { key: 'employment_type', label: 'Employment Type', placeholder: 'Select employment type', options: ['Full Time', 'Part Time', 'Contract', 'Intern', 'Permanent', 'Fixed-term', 'Temporary'] },
     { key: 'employment_status', label: 'Employment Status', placeholder: 'Select status', options: ['Active', 'Probation', 'On Leave', 'Terminated', 'Blocked'] },
     { key: 'joined_date', label: 'Date of Joining', type: 'date', required: true },
-    { key: 'basic_salary', label: 'Salary', type: 'salary', placeholder: 'Enter salary' },
-    { key: 'salary_currency', label: 'Currency', placeholder: 'Select currency', options: CURRENCIES },
-    { key: 'job_experience', label: 'Job Experience', type: 'digits', placeholder: 'Enter years of experience' },
+    { key: 'basic_salary', label: 'Salary (SGD)', type: 'salary', placeholder: 'Enter monthly salary in SGD' },
     { key: 'employee_level', label: 'Employee Level', placeholder: 'Select employee level', options: ['Beginner', 'Junior', 'Mid-Level', 'Senior', 'Lead'] },
     { key: 'shift_start_time', label: 'Shift Start Time', type: 'shift-time' },
     { key: 'shift_end_time', label: 'Shift End Time', type: 'shift-time' },
@@ -97,6 +99,10 @@ const STEPS = [
     { key: 'primary_contact_address', label: 'Address', placeholder: 'Enter street address and unit' },
     { key: 'primary_contact_country', label: 'Country', placeholder: 'Select country', options: countries },
   ] },
+  { key: 'attachments', title: 'Attachments', description: 'Upload the employee’s passport and residency/identity documents in one place.', fields: [
+    { key: 'profile_passport', label: PROFILE_DOCUMENTS.profile_passport, type: 'attachment' },
+    { key: 'profile_residential_status', label: PROFILE_DOCUMENTS.profile_residential_status, type: 'attachment' },
+  ] },
   { key: 'review', title: 'Review', description: 'Check each section before creating the employee profile.' },
 ];
 const DIRECTORY = '/dashboard/employees';
@@ -107,6 +113,7 @@ const STEP_ICONS = {
   address: MapPin,
   employment: BriefcaseBusiness,
   contact: Contact,
+  attachments: Paperclip,
   review: ClipboardCheck,
 };
 const PROFILE_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -150,8 +157,9 @@ function ProfileReview({ form, avatar, path, originState }) {
       </header>
 
       {STEPS.filter(({ fields }) => fields).map(({ key, title, fields }) => {
+        const visibleFields = fields.filter((field) => !field.showWhen || field.showWhen(form));
         const groups = [{ title: '', fields: [] }];
-        for (const field of fields) {
+        for (const field of visibleFields) {
           if (field.sectionTitle) groups.push({ title: field.sectionTitle, fields: [] });
           groups.at(-1).fields.push(field);
         }
@@ -184,6 +192,7 @@ function ProfileReview({ form, avatar, path, originState }) {
 }
 
 function profileValues(employee, details) {
+  const norm = normalizeLegacyResidency(details.residency_status, details.work_pass_type);
   const initial = {
     full_name: details.full_name || [employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.name,
     employee_number: employee.employeeId || employee.id,
@@ -195,13 +204,31 @@ function profileValues(employee, details) {
     reporting_manager: employee.manager,
     joined_date: employee.joinedDate,
     work_location: employee.site,
+    residency_status: norm.residency_status,
+    work_pass_type: norm.work_pass_type,
+    fwl_applicability: details.fwl_applicability || 'No',
+    cpf_contribution_config: details.cpf_contribution_config || (norm.residency_status === 'Singapore PR' ? 'FULL' : ''),
   };
   return Object.fromEntries(ALL_FIELDS.map(({ key, type }) => {
-    const raw = String(details[key] ?? initial[key] ?? '').trim();
+    const raw = String(
+      (key === 'residency_status' || key === 'work_pass_type' ? initial[key] : details[key] ?? initial[key]) ?? ''
+    ).trim();
     const value = raw === '—' ? '' : raw;
     return [key, type === 'date' ? value.slice(0, 10) : value];
   }));
 }
+
+const EMPTY_HISTORY = {
+  employerName: '',
+  designation: '',
+  industry: '',
+  country: 'Singapore',
+  startDate: '',
+  endDate: '',
+  isOngoing: false,
+  responsibilities: '',
+  reasonForLeaving: '',
+};
 
 function ProfileAttachment({ id, label, pending, saved, onChoose, onUndo }) {
   const pickerRef = useRef(null);
@@ -235,6 +262,10 @@ export default function EmployeeProfileSetupPage() {
   const [pendingDocuments, setPendingDocuments] = useState({});
   const uploadedDocuments = useRef({});
   const [sources, setSources] = useState({});
+  const [historyEntries, setHistoryEntries] = useState([]);
+  const [totalExpYears, setTotalExpYears] = useState(0);
+  const [historyDraft, setHistoryDraft] = useState(null);
+  const [savingHistory, setSavingHistory] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedAvatar, setSavedAvatar] = useState('');
@@ -265,18 +296,19 @@ export default function EmployeeProfileSetupPage() {
   let totalFields = 0;
   for (const { key, fields } of STEPS) {
     if (!fields) continue;
-    let completed = fields.filter((field) => {
+    const visible = fields.filter((field) => !field.showWhen || field.showWhen(form));
+    let completed = visible.filter((field) => {
       if (field.type === 'attachment') return Boolean(pendingDocuments[field.key] || documents[field.key]);
       const value = form[field.key]?.trim() || '';
       return field.type === 'shift-time' ? Boolean(normalizeShiftTime(value)) : Boolean(value);
     }).length;
-    const total = fields.length + (key === 'personal' ? 1 : 0);
+    const total = Math.max(1, visible.length + (key === 'personal' ? 1 : 0));
     if (key === 'personal' && (photo || savedAvatar)) completed += 1;
     completion[key] = Math.round(completed / total * 100);
     completedFields += completed;
     totalFields += total;
   }
-  completion.review = Math.round(completedFields / totalFields * 100);
+  completion.review = Math.round(completedFields / Math.max(1, totalFields) * 100);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -309,6 +341,14 @@ export default function EmployeeProfileSetupPage() {
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         setDocuments(Object.fromEntries(latestProfileDocuments(data.files || [], id).map((file) => [file.category, file])));
+      }).catch(() => {});
+    api.get(`/api/v1/hrms/employees/${encodeURIComponent(id)}/employment-history`, options)
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (data?.success) {
+          setHistoryEntries(data.entries || []);
+          setTotalExpYears(Number(data.totalExperienceYears || 0));
+        }
       }).catch(() => {});
     Promise.allSettled([
       api.get('/api/v1/hrms/departments', options),
@@ -391,9 +431,13 @@ export default function EmployeeProfileSetupPage() {
       goTo(stepIndex + 1);
       return;
     }
-    const missingIndex = STEPS.findIndex((item) => item.fields?.some((field) => field.required && !form[field.key]?.trim()));
+    const missingIndex = STEPS.findIndex((item) => item.fields?.some((field) => {
+      if (field.showWhen && !field.showWhen(form)) return false;
+      const isReq = Boolean(field.required) || (Boolean(field.requiredForForeign) && form.residency_status === 'Foreign Employee');
+      return isReq && !form[field.key]?.trim();
+    }));
     if (missingIndex !== -1) {
-      showToast('Complete the required fields before saving the profile.', 'error');
+      showToast('Complete the required fields (including Singapore address for foreign employees) before saving.', 'error');
       goTo(missingIndex);
       return;
     }
@@ -438,7 +482,12 @@ export default function EmployeeProfileSetupPage() {
         details.avatar = uploadedPhotoRef.current;
       }
       if (hasProfileChanges) {
-        const { data } = await api.put(`/api/v1/hrms/employees/${encodeURIComponent(id)}`, { ...roster, details });
+        const payloadDetails = {
+          ...details,
+          salary_currency: 'SGD',
+          ...(form.residency_status === 'Foreign Employee' ? { country_of_residence: 'Singapore' } : {}),
+        };
+        const { data } = await api.put(`/api/v1/hrms/employees/${encodeURIComponent(id)}`, { ...roster, details: payloadDetails });
         if (!data?.success) throw new Error(data?.message || 'Could not save the employee profile.');
         setOriginal(form);
         hasSavedDetails.current = true;
@@ -574,15 +623,38 @@ export default function EmployeeProfileSetupPage() {
                   </div>
                 </section>
               )}
-              {step.fields.map((field) => {
+              {step.fields.filter((field) => !field.showWhen || field.showWhen(form)).map((field) => {
                 const value = form[field.key] ?? '';
                 const options = field.options || sources[field.source] || (field.source ? [] : null);
+                const isFieldRequired = Boolean(field.required) || (Boolean(field.requiredForForeign) && form.residency_status === 'Foreign Employee');
                 const props = {
                   id: `profile-${field.key}`,
                   label: field.label,
-                  required: field.required,
+                  required: isFieldRequired,
                   value,
-                  onChange: (event) => setForm((current) => ({ ...current, [field.key]: event.target.value })),
+                  onChange: (event) => {
+                    const nextVal = event.target.value;
+                    setForm((current) => {
+                      const next = { ...current, [field.key]: nextVal };
+                      if (field.key === 'residency_status') {
+                        if (nextVal !== 'Foreign Employee') {
+                          next.work_pass_type = '';
+                          next.fwl_applicability = 'No';
+                          next.fwl_rate_value = '';
+                        }
+                        if (nextVal !== 'Singapore PR') {
+                          next.pr_effective_date = '';
+                          next.cpf_contribution_config = nextVal === 'Singapore Citizen' ? 'FULL' : '';
+                        } else if (!next.cpf_contribution_config) {
+                          next.cpf_contribution_config = 'FULL';
+                        }
+                      }
+                      if (field.key === 'fwl_applicability' && nextVal !== 'Yes') {
+                        next.fwl_rate_value = '';
+                      }
+                      return next;
+                    });
+                  },
                 };
                 let control;
                 if (field.type === 'attachment') {
@@ -594,7 +666,7 @@ export default function EmployeeProfileSetupPage() {
                   const hasValue = options.some((opt) => (typeof opt === 'string' ? opt : opt.value) === value);
                   const choices = value && !hasValue ? [...options, value] : options;
                   control = <Select {...props}
-                    options={[{ value: '', label: field.placeholder, disabled: field.required }, ...choices]} />;
+                    options={[{ value: '', label: field.placeholder, disabled: isFieldRequired }, ...choices]} />;
                 } else if (field.type === 'digits') {
                   control = <Input {...props} type="text" inputMode="numeric" placeholder={field.placeholder}
                     value={String(value || '').replace(/\D/g, '')}
@@ -629,6 +701,122 @@ export default function EmployeeProfileSetupPage() {
                   </React.Fragment>
                 );
               })}
+              {step.key === 'personal' && form.residency_status && (
+                <div style={{ gridColumn: '1 / -1', padding: '12px 14px', borderRadius: 14, background: '#f5f8ff', border: '1px solid #d6e4ff', fontSize: 13, color: '#1c1c1e' }}>
+                  <strong>Statutory Rule Preview:</strong>{' '}
+                  {form.residency_status === 'Foreign Employee'
+                    ? `CPF: Not Applicable · Foreign Worker Levy: ${form.fwl_applicability === 'Yes' ? `SGD ${form.fwl_rate_value || '0.00'}/month` : 'Not Applicable'}`
+                    : `CPF: Eligible (uses active Statutory Rate Tables + Date of Birth${form.residency_status === 'Singapore PR' ? ' + PR Effective Date' : ''}) · Levy: Not Applicable`}
+                </div>
+              )}
+              {step.key === 'employment' && (
+                <div style={{ gridColumn: '1 / -1', marginTop: 10 }}>
+                  <div className="xp-profile-subsection" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div>
+                      <h3 style={{ margin: 0 }}>Employment History</h3>
+                      <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#8e8e93' }}>
+                        Total experience (overlaps merged): <strong>{totalExpYears} years</strong>
+                      </p>
+                    </div>
+                    {!historyDraft && (
+                      <Button variant="secondary" size="sm" onClick={() => setHistoryDraft({ ...EMPTY_HISTORY })}>
+                        <Plus size={14} aria-hidden="true" /> Add Job
+                      </Button>
+                    )}
+                  </div>
+                  {historyEntries.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                      {historyEntries.map((item) => (
+                        <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, padding: '12px 14px', borderRadius: 14, background: '#f7f7fa' }}>
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 14, color: '#1c1c1e' }}>
+                              {item.designation} · {item.employerName}
+                            </div>
+                            <div style={{ fontSize: 12.5, color: '#636366', marginTop: 2 }}>
+                              {item.country}{item.industry ? ` · ${item.industry}` : ''} · {item.startDate} to {item.isOngoing ? 'Present' : (item.endDate || '—')}
+                            </div>
+                            {item.responsibilities && (
+                              <div style={{ fontSize: 12.5, color: '#3a3a3c', marginTop: 4 }}>{item.responsibilities}</div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                            <Button variant="ghost" size="sm" onClick={() => setHistoryDraft({ ...item })}>Edit</Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Delete ${item.employerName}`}
+                              onClick={async () => {
+                                try {
+                                  const { data } = await api.delete(`/api/v1/hrms/employees/${encodeURIComponent(id)}/employment-history/${item.id}`);
+                                  if (!data?.success) throw new Error(data?.message || 'Delete failed.');
+                                  setHistoryEntries((cur) => cur.filter((x) => x.id !== item.id));
+                                  setTotalExpYears(Number(data.totalExperienceYears || 0));
+                                  showToast('Employment record removed.', 'success');
+                                } catch (err) {
+                                  showToast(err.response?.data?.message || err.message || 'Could not remove record.', 'error');
+                                }
+                              }}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {historyDraft && (
+                    <div style={{ padding: 14, borderRadius: 16, border: '1px solid #e5e5ea', background: '#fff', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+                      <Input id="eh-emp" label="Employer Name" required value={historyDraft.employerName} onChange={(e) => setHistoryDraft((d) => ({ ...d, employerName: e.target.value }))} />
+                      <Input id="eh-des" label="Designation" required value={historyDraft.designation} onChange={(e) => setHistoryDraft((d) => ({ ...d, designation: e.target.value }))} />
+                      <Input id="eh-ind" label="Industry" placeholder="e.g. Construction" value={historyDraft.industry} onChange={(e) => setHistoryDraft((d) => ({ ...d, industry: e.target.value }))} />
+                      <Select id="eh-ctry" label="Country" required value={historyDraft.country} onChange={(e) => setHistoryDraft((d) => ({ ...d, country: e.target.value }))} options={[{ value: '', label: 'Select country', disabled: true }, ...countries]} />
+                      <Input id="eh-start" label="Start Date" type="date" required value={historyDraft.startDate} onChange={(e) => setHistoryDraft((d) => ({ ...d, startDate: e.target.value }))} />
+                      <Input id="eh-end" label="End Date" type="date" disabled={historyDraft.isOngoing} value={historyDraft.isOngoing ? '' : (historyDraft.endDate || '')} onChange={(e) => setHistoryDraft((d) => ({ ...d, endDate: e.target.value }))} />
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, gridColumn: '1 / -1', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={Boolean(historyDraft.isOngoing)} onChange={(e) => setHistoryDraft((d) => ({ ...d, isOngoing: e.target.checked, endDate: e.target.checked ? '' : d.endDate }))} />
+                        <span>Currently working here (ongoing)</span>
+                      </label>
+                      <Input id="eh-resp" label="Key Responsibilities" placeholder="Brief summary" value={historyDraft.responsibilities} onChange={(e) => setHistoryDraft((d) => ({ ...d, responsibilities: e.target.value }))} />
+                      <Input id="eh-reason" label="Reason for Leaving" placeholder="Optional" value={historyDraft.reasonForLeaving} onChange={(e) => setHistoryDraft((d) => ({ ...d, reasonForLeaving: e.target.value }))} />
+                      <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                        <Button variant="secondary" size="sm" onClick={() => setHistoryDraft(null)} disabled={savingHistory}>Cancel</Button>
+                        <Button
+                          size="sm"
+                          loading={savingHistory}
+                          onClick={async () => {
+                            if (!historyDraft.employerName.trim() || !historyDraft.designation.trim() || !historyDraft.country || !historyDraft.startDate) {
+                              showToast('Employer, designation, country, and start date are required.', 'error');
+                              return;
+                            }
+                            setSavingHistory(true);
+                            try {
+                              const url = `/api/v1/hrms/employees/${encodeURIComponent(id)}/employment-history${historyDraft.id ? `/${historyDraft.id}` : ''}`;
+                              const { data } = historyDraft.id
+                                ? await api.put(url, historyDraft)
+                                : await api.post(url, historyDraft);
+                              if (!data?.success) throw new Error(data?.message || 'Save failed.');
+                              setHistoryEntries((cur) =>
+                                historyDraft.id
+                                  ? cur.map((x) => (x.id === historyDraft.id ? data.entry : x))
+                                  : [data.entry, ...cur]
+                              );
+                              setTotalExpYears(Number(data.totalExperienceYears || 0));
+                              setHistoryDraft(null);
+                              showToast('Employment history saved.', 'success');
+                            } catch (err) {
+                              showToast(err.response?.data?.message || err.message || 'Could not save employment record.', 'error');
+                            } finally {
+                              setSavingHistory(false);
+                            }
+                          }}
+                        >
+                          {historyDraft.id ? 'Update Record' : 'Save Record'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
           <div className="xp-profile-actions">
