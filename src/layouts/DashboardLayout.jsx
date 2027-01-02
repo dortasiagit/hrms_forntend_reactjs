@@ -392,7 +392,7 @@ export default function DashboardLayout() {
               Cancel
             </Button>
             <Button type="submit" loading={creatingCompany}>
-              Create &amp; Switch
+              Create Company
             </Button>
           </div>
         </form>

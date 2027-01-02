@@ -17,6 +17,7 @@ export function LoginPage() {
   const [email, setEmail] = useState(params.get('email') || '');
   const [password, setPassword] = useState('');
   const [companyChoices, setCompanyChoices] = useState(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [switchingCompanyId, setSwitchingCompanyId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -29,6 +30,7 @@ export function LoginPage() {
     }
     const list = Array.isArray(data.companies) ? data.companies : [];
     if (list.length > 1) {
+      setSelectedCompanyId(list[0].id);
       setCompanyChoices(list);
       return;
     }
@@ -126,48 +128,52 @@ export function LoginPage() {
             <img src="/xentra-people-logo/xentra-bluelogo.svg" alt="Xentra People" />
           </div>
           <h2>Choose company</h2>
-          <p className="xp-auth-sub">Select which workspace you want to open.</p>
+          <p className="xp-auth-sub">Select which company workspace you want to open.</p>
         </div>
 
         {error && <div className="xp-auth-alert">{error}</div>}
 
-        <div className="xp-stack" style={{ gap: 10 }}>
-          {companyChoices.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              disabled={Boolean(switchingCompanyId)}
-              onClick={() => onChooseCompany(c.id)}
-              className="xp-row-between"
-              style={{
-                width: '100%',
-                padding: '14px 16px',
-                borderRadius: 14,
-                border: '1px solid #e5e5ea',
-                background: '#fff',
-                cursor: switchingCompanyId ? 'wait' : 'pointer',
-                textAlign: 'left',
-              }}
-            >
-              <span className="xp-row" style={{ gap: 10 }}>
-                <Building2 size={18} style={{ color: '#007aff', flexShrink: 0 }} />
-                <span>
-                  <strong style={{ display: 'block', fontSize: 14.5, color: '#1c1c1e' }}>{c.name}</strong>
-                  <span style={{ fontSize: 12, color: '#8e8e93' }}>{c.loginRole || c.role || 'Member'}</span>
-                </span>
-              </span>
-              <span style={{ fontSize: 13, color: '#007aff', fontWeight: 600 }}>
-                {switchingCompanyId === c.id ? 'Opening…' : 'Open →'}
-              </span>
-            </button>
-          ))}
-        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (selectedCompanyId) onChooseCompany(selectedCompanyId);
+          }}
+          className="xp-stack"
+          style={{ gap: 15 }}
+        >
+          <div className="xp-field">
+            <label htmlFor="choose-company-select" className="xp-label">
+              Company <span className="xp-req">*</span>
+            </label>
+            <div className="xp-input-wrap">
+              <Building2 size={16} className="xp-input-icon" aria-hidden="true" />
+              <select
+                id="choose-company-select"
+                className="xp-input"
+                style={{ paddingLeft: 38 }}
+                value={selectedCompanyId}
+                onChange={(e) => setSelectedCompanyId(e.target.value)}
+                required
+              >
+                {companyChoices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.loginRole || c.role || 'Member'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <Button type="submit" fullWidth size="lg" loading={Boolean(switchingCompanyId)} className="xp-auth-submit">
+            Continue
+          </Button>
+        </form>
 
         <button
           type="button"
           className="xp-auth-link"
           style={{ marginTop: 16, background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          onClick={() => { setCompanyChoices(null); setError(''); }}
+          onClick={() => { setCompanyChoices(null); setSelectedCompanyId(''); setError(''); }}
         >
           <ArrowLeft size={14} /> Use a different account
         </button>
