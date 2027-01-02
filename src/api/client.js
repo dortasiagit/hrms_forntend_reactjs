@@ -60,7 +60,7 @@ api.interceptors.request.use((config) => {
   const url = config.url || '';
   const isPublic = PUBLIC_SUFFIXES.some((s) => url.includes(s));
   const token = getAccessToken();
-  if (token && !isPublic) {
+  if (token && !isPublic && !config.headers?.Authorization) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
   }

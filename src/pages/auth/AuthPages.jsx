@@ -17,23 +17,27 @@ export function LoginPage() {
   const [email, setEmail] = useState(params.get('email') || '');
   const [password, setPassword] = useState('');
   const [companyChoices, setCompanyChoices] = useState(null);
+  const [pendingAuth, setPendingAuth] = useState(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [switchingCompanyId, setSwitchingCompanyId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleAfterAuth = (data) => {
-    applyAuthResult(data);
     if (data.mfaRequired || !data.mfaVerified) {
+      applyAuthResult(data);
       navigate('/mfa-challenge');
       return;
     }
     const list = Array.isArray(data.companies) ? data.companies : [];
     if (list.length > 1) {
+      // Do NOT call applyAuthResult yet — otherwise GuestGuard redirects /login -> /dashboard immediately!
+      setPendingAuth(data);
       setSelectedCompanyId(list[0].id);
       setCompanyChoices(list);
       return;
     }
+    applyAuthResult(data);
     navigate(data.user?.onboarded ? '/dashboard' : '/setup-account');
   };
 
@@ -41,12 +45,24 @@ export function LoginPage() {
     setError('');
     setSwitchingCompanyId(companyId);
     try {
-      const res = await api.post('/api/v1/auth/resource/switch-company', { companyId });
+      const headers = pendingAuth?.accessToken
+        ? { Authorization: `Bearer ${pendingAuth.accessToken}` }
+        : undefined;
+      const res = await api.post(
+        '/api/v1/auth/resource/switch-company',
+        { companyId },
+        headers ? { headers } : undefined
+      );
       if (!res.data?.success) {
         setError(res.data?.message || 'Could not open this company.');
         return;
       }
-      applyAuthResult({ ...res.data, mfaVerified: true });
+      applyAuthResult({
+        ...res.data,
+        refreshToken: res.data.refreshToken || pendingAuth?.refreshToken,
+        mfaVerified: true,
+      });
+      setPendingAuth(null);
       navigate(res.data.user?.onboarded ? '/dashboard' : '/setup-account');
     } catch (err) {
       setError(err?.response?.data?.message || 'Could not open this company.');
@@ -173,7 +189,7 @@ export function LoginPage() {
           type="button"
           className="xp-auth-link"
           style={{ marginTop: 16, background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          onClick={() => { setCompanyChoices(null); setSelectedCompanyId(''); setError(''); }}
+          onClick={() => { setCompanyChoices(null); setPendingAuth(null); setSelectedCompanyId(''); setError(''); }}
         >
           <ArrowLeft size={14} /> Use a different account
         </button>
