@@ -1079,18 +1079,51 @@ export default function EmployeesPage() {
                     </div>
                   </div>
 
-                  <div className="directoryContact">
-                    <span className="cellTruncateText" title={emp.employeeNumber || emp.employeeId || emp.id}>{emp.employeeNumber || emp.employeeId || emp.id || '—'}</span>
-                    {(emp.employeeNumber || emp.employeeId || emp.id) && (
-                      <button
-                        type="button"
-                        onClick={() => copyContact(emp.employeeNumber || emp.employeeId || emp.id)}
-                        aria-label={`Copy employee ID for ${emp.name}`}
-                        title="Copy employee ID"
-                      >
-                        <Copy size={15} />
-                      </button>
-                    )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                    <div className="directoryContact">
+                      <span className="cellTruncateText" title={emp.employeeNumber || emp.employeeId || emp.id}>{emp.employeeNumber || emp.employeeId || emp.id || '—'}</span>
+                      {(emp.employeeNumber || emp.employeeId || emp.id) && (
+                        <button
+                          type="button"
+                          onClick={() => copyContact(emp.employeeNumber || emp.employeeId || emp.id)}
+                          aria-label={`Copy employee ID for ${emp.name}`}
+                          title="Copy employee ID"
+                        >
+                          <Copy size={15} />
+                        </button>
+                      )}
+                    </div>
+                    {(() => {
+                      const accessLabel = emp.isAdminRow || emp.loginRole === 'Super Admin'
+                        ? 'Super Admin'
+                        : emp.loginRole === 'Admin'
+                          ? 'Admin'
+                          : 'Employee';
+                      const pillStyle = accessLabel === 'Super Admin'
+                        ? { background: '#eef2ff', color: '#3730a3' }
+                        : accessLabel === 'Admin'
+                          ? { background: '#eff6ff', color: '#1d4ed8' }
+                          : { background: '#f2f2f7', color: '#636366' };
+                      return (
+                        <span
+                          title={emp.hasLogin || emp.isAdminRow ? `Access role: ${accessLabel}` : 'No login account yet'}
+                          style={{
+                            ...pillStyle,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            width: 'fit-content',
+                            padding: '1px 7px',
+                            borderRadius: 999,
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            lineHeight: '15px',
+                            letterSpacing: '0.01em',
+                          }}
+                        >
+                          {accessLabel}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="tableTextCell"><span className="cellTruncateText">{emp.department || 'Unassigned'}</span></div>
 
