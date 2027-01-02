@@ -1274,12 +1274,13 @@ export default function EmployeesPage() {
               }}
             >
               <KeyRound size={15} />
-              <span>{activeActionEmp.hasLogin ? 'Reset Password' : 'Create Password'}</span>
+              <span>{activeActionEmp.hasLogin ? 'Manage Login & Role' : 'Create Login & Role'}</span>
             </button>
           )}
-          <div className="actionMenuDivider" />
-          {(isSuperAdmin || !activeActionEmp.loginRole || activeActionEmp.loginRole === 'Employee') && (
+          {!activeActionEmp.isAdminRow &&
+            (isSuperAdmin || !activeActionEmp.loginRole || activeActionEmp.loginRole === 'Employee') && (
             <>
+              <div className="actionMenuDivider" />
               <button type="button" role="menuitem" className="actionMenuItem" onClick={() => changeStatus(activeActionEmp, 'Terminated')}>
                 <UserMinus size={15} />
                 <span>Terminate</span>
