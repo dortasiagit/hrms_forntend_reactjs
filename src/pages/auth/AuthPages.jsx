@@ -13,29 +13,13 @@ export function LoginPage() {
   const navigate = useNavigate();
   const { applyAuthResult, showToast } = useAuth();
 
-  const [mode, setMode] = useState(
-    modeParam === 'email-otp' ? 'otp' : modeParam === 'employee' ? 'employee' : 'password'
-  );
+  const [mode, setMode] = useState(modeParam === 'email-otp' ? 'otp' : 'password');
   const [email, setEmail] = useState(params.get('email') || '');
   const [password, setPassword] = useState('');
-  const [companies, setCompanies] = useState([]);
-  const [companyId, setCompanyId] = useState('');
-  const [companiesLoading, setCompaniesLoading] = useState(false);
+  const [companyChoices, setCompanyChoices] = useState(null);
+  const [switchingCompanyId, setSwitchingCompanyId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (mode !== 'employee' || companies.length > 0) return;
-    setCompaniesLoading(true);
-    api.get('/api/v1/auth/authentication/login/companies')
-      .then((res) => {
-        const list = res.data?.companies || [];
-        setCompanies(list);
-        if (list.length === 1) setCompanyId(list[0].id);
-      })
-      .catch(() => {})
-      .finally(() => setCompaniesLoading(false));
-  }, [mode, companies.length]);
 
   const handleAfterAuth = (data) => {
     applyAuthResult(data);
@@ -43,7 +27,30 @@ export function LoginPage() {
       navigate('/mfa-challenge');
       return;
     }
+    const list = Array.isArray(data.companies) ? data.companies : [];
+    if (list.length > 1) {
+      setCompanyChoices(list);
+      return;
+    }
     navigate(data.user?.onboarded ? '/dashboard' : '/setup-account');
+  };
+
+  const onChooseCompany = async (companyId) => {
+    setError('');
+    setSwitchingCompanyId(companyId);
+    try {
+      const res = await api.post('/api/v1/auth/resource/switch-company', { companyId });
+      if (!res.data?.success) {
+        setError(res.data?.message || 'Could not open this company.');
+        return;
+      }
+      applyAuthResult({ ...res.data, mfaVerified: true });
+      navigate(res.data.user?.onboarded ? '/dashboard' : '/setup-account');
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Could not open this company.');
+    } finally {
+      setSwitchingCompanyId('');
+    }
   };
 
   const onSubmit = async (e) => {
@@ -59,20 +66,6 @@ export function LoginPage() {
         }
         showToast(res.data.message || 'Verification code sent.', 'success');
         navigate(`/verify-otp?email=${encodeURIComponent(email)}&purpose=email`);
-        return;
-      }
-
-      if (mode === 'employee') {
-        if (!companyId) {
-          setError('Please select your company.');
-          return;
-        }
-        const res = await api.post('/api/v1/auth/authentication/employee-login', { companyId, email, password });
-        if (!res.data?.success) {
-          setError(res.data?.message || 'Invalid company, email, or password.');
-          return;
-        }
-        handleAfterAuth(res.data);
         return;
       }
 
@@ -125,6 +118,63 @@ export function LoginPage() {
     }
   };
 
+  if (companyChoices) {
+    return (
+      <div className="xp-auth-card xp-auth-card--elevated">
+        <div className="xp-auth-header">
+          <div className="xp-auth-card-badge">
+            <img src="/xentra-people-logo/xentra-bluelogo.svg" alt="Xentra People" />
+          </div>
+          <h2>Choose company</h2>
+          <p className="xp-auth-sub">Select which workspace you want to open.</p>
+        </div>
+
+        {error && <div className="xp-auth-alert">{error}</div>}
+
+        <div className="xp-stack" style={{ gap: 10 }}>
+          {companyChoices.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              disabled={Boolean(switchingCompanyId)}
+              onClick={() => onChooseCompany(c.id)}
+              className="xp-row-between"
+              style={{
+                width: '100%',
+                padding: '14px 16px',
+                borderRadius: 14,
+                border: '1px solid #e5e5ea',
+                background: '#fff',
+                cursor: switchingCompanyId ? 'wait' : 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <span className="xp-row" style={{ gap: 10 }}>
+                <Building2 size={18} style={{ color: '#007aff', flexShrink: 0 }} />
+                <span>
+                  <strong style={{ display: 'block', fontSize: 14.5, color: '#1c1c1e' }}>{c.name}</strong>
+                  <span style={{ fontSize: 12, color: '#8e8e93' }}>{c.loginRole || c.role || 'Member'}</span>
+                </span>
+              </span>
+              <span style={{ fontSize: 13, color: '#007aff', fontWeight: 600 }}>
+                {switchingCompanyId === c.id ? 'Opening…' : 'Open →'}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="xp-auth-link"
+          style={{ marginTop: 16, background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          onClick={() => { setCompanyChoices(null); setError(''); }}
+        >
+          <ArrowLeft size={14} /> Use a different account
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="xp-auth-card xp-auth-card--elevated">
       <div className="xp-auth-header">
@@ -148,15 +198,6 @@ export function LoginPage() {
         <button
           type="button"
           role="tab"
-          aria-selected={mode === 'employee'}
-          className={`xp-segmented-btn ${mode === 'employee' ? 'xp-segmented-btn--active' : ''}`}
-          onClick={() => { setError(''); setMode('employee'); }}
-        >
-          <Building2 size={14} /> Company Login
-        </button>
-        <button
-          type="button"
-          role="tab"
           aria-selected={mode === 'otp'}
           className={`xp-segmented-btn ${mode === 'otp' ? 'xp-segmented-btn--active' : ''}`}
           onClick={() => { setError(''); setMode('otp'); }}
@@ -168,27 +209,6 @@ export function LoginPage() {
       {error && <div className="xp-auth-alert">{error}</div>}
 
       <form onSubmit={onSubmit} className="xp-stack" style={{ gap: 15 }}>
-        {mode === 'employee' && (
-          <div className="xp-field">
-            <label htmlFor="login-company" className="xp-label">Company <span className="xp-req">*</span></label>
-            <div className="xp-input-wrap">
-              <Building2 size={16} className="xp-input-icon" aria-hidden="true" />
-              <select
-                id="login-company"
-                className="xp-input"
-                style={{ paddingLeft: 38 }}
-                value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-                required
-              >
-                <option value="">{companiesLoading ? 'Loading companies…' : 'Select your company'}</option>
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
         <Input
           id="email"
           label="Work Email"
