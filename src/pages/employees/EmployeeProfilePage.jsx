@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPath, Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { differenceInCalendarDays, differenceInMonths, format, isValid, parseISO } from 'date-fns';
-import { ChevronRight, Clock3, Copy, House, Mail, MapPinned, Phone, TriangleAlert } from 'lucide-react';
+import { Building2, ChevronRight, Clock3, Copy, House, Mail, MapPinned, Phone, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import MonthPicker from '../../components/ui/MonthPicker.jsx';
 import { displayShiftTime } from '../../components/ui/TimeField.jsx';
-import { CountryFlag, nationalityCountryCode } from '../../components/ui/UIKit.jsx';
+import { Button, CountryFlag, Modal, Select, nationalityCountryCode } from '../../components/ui/UIKit.jsx';
 import { latestProfileDocuments } from './profileDocuments.js';
 import EmployeeDocuments, { privateEmployeeDocument } from './EmployeeDocuments.jsx';
 import '../../styles/employee-profile.scss';
@@ -141,7 +141,7 @@ export default function EmployeeProfilePage() {
   const { id } = useParams();
   const profileOrigin = createPath(useLocation());
   const [params, setParams] = useSearchParams();
-  const { showToast } = useAuth();
+  const { showToast, user } = useAuth();
   const requestedTab = params.get('tab');
   const tab = TABS.some(([key]) => key === requestedTab) ? requestedTab : 'person-details';
   const profilePath = `${DIRECTORY}/${encodeURIComponent(id)}`;
@@ -150,6 +150,11 @@ export default function EmployeeProfilePage() {
   const [details, setDetails] = useState({});
   const [people, setPeople] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [companyInfo, setCompanyInfo] = useState({ companies: [], memberships: [], hasLoginAccount: false });
+  const [grantOpen, setGrantOpen] = useState(false);
+  const [grantForm, setGrantForm] = useState({ targetCompanyId: '', role: 'Employee' });
+  const [savingGrant, setSavingGrant] = useState(false);
   const [unread, setUnread] = useState(0);
   const [documents, setDocuments] = useState([]);
   const [error, setError] = useState('');
@@ -171,6 +176,7 @@ export default function EmployeeProfilePage() {
       if (controller.signal.aborted) return;
       setPeople(data.employees || []);
       setIsAdmin(Boolean(data.isAdmin));
+      setIsSuperAdmin(Boolean(data.isSuperAdmin));
     }).catch(() => {});
     api.get('/api/v1/hrms/notifications', options).then(({ data }) => {
       if (!controller.signal.aborted) setUnread(data.unreadCount || 0);
@@ -272,6 +278,68 @@ export default function EmployeeProfilePage() {
     return () => controller.abort();
   }, [assignedSites, id, tab]);
   const assignedSiteCount = assignedSites?.length ?? siteCount;
+  const loadCompanyAccess = (signal) => {
+    if (!isAdmin) return;
+    api.get(`/api/v1/hrms/employees/${encodeURIComponent(id)}/companies`, signal ? { signal } : undefined)
+      .then(({ data }) => {
+        if (signal?.aborted) return;
+        if (data?.success) {
+          setCompanyInfo({
+            companies: data.companies || [],
+            memberships: data.memberships || [],
+            hasLoginAccount: Boolean(data.hasLoginAccount),
+          });
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    const controller = new AbortController();
+    loadCompanyAccess(controller.signal);
+    return () => controller.abort();
+  }, [id, isAdmin, user?.companyId]);
+
+  const grantableCompanies = companyInfo.companies.filter(
+    (c) => !companyInfo.memberships.some((m) => String(m.id) === String(c.id))
+  );
+
+  async function handleGrantCompany(event) {
+    event.preventDefault();
+    if (!grantForm.targetCompanyId || savingGrant) return;
+    setSavingGrant(true);
+    try {
+      const { data } = await api.post(`/api/v1/hrms/employees/${encodeURIComponent(id)}/grant-company`, grantForm);
+      if (!data?.success) {
+        showToast(data?.message || 'Could not grant company access.', 'error');
+        return;
+      }
+      showToast(data.message || 'Company access granted.', 'success');
+      setGrantOpen(false);
+      setGrantForm({ targetCompanyId: '', role: 'Employee' });
+      loadCompanyAccess();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Could not grant company access.', 'error');
+    } finally {
+      setSavingGrant(false);
+    }
+  }
+
+  async function handleRevokeCompany(targetCompanyId, companyName) {
+    try {
+      const { data } = await api.delete(`/api/v1/hrms/employees/${encodeURIComponent(id)}/revoke-company/${targetCompanyId}`);
+      if (!data?.success) {
+        showToast(data?.message || 'Could not revoke access.', 'error');
+        return;
+      }
+      showToast(`Revoked access to ${companyName}.`, 'success');
+      loadCompanyAccess();
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Could not revoke access.', 'error');
+    }
+  }
+
   const expiryDays = [details.identity_doc_expiry_date, details.passport_expiry_date, details.work_pass_expiry_date]
     .filter(Boolean)
     .map((date) => differenceInCalendarDays(parseISO(date), new Date()));
@@ -692,11 +760,122 @@ export default function EmployeeProfilePage() {
                   </dl>
                 </section>
                 <section><h3>Documents</h3>{documentList(documents.slice(0, 2))}</section>
+                {isAdmin && (
+                  <section>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <h3 style={{ margin: 0 }}>Company Access</h3>
+                      {isSuperAdmin && grantableCompanies.length > 0 && companyInfo.hasLoginAccount && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGrantForm({ targetCompanyId: grantableCompanies[0].id, role: 'Employee' });
+                            setGrantOpen(true);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'none',
+                            color: '#007aff',
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          <Plus size={13} aria-hidden="true" /> Grant
+                        </button>
+                      )}
+                    </div>
+                    {companyInfo.memberships.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                        {companyInfo.memberships.map((m) => {
+                          const canRevoke = isSuperAdmin && companyInfo.memberships.length > 1 && String(m.id) !== String(user?.companyId);
+                          return (
+                            <div
+                              key={m.id}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '8px 10px',
+                                borderRadius: 12,
+                                background: '#f7f7fa',
+                                fontSize: 12.5,
+                              }}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                                <Building2 size={14} style={{ color: '#007aff', flexShrink: 0 }} aria-hidden="true" />
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: '#1c1c1e' }}>
+                                  {m.name}
+                                </span>
+                              </span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <span style={{ color: '#8e8e93', fontSize: 11.5 }}>{m.loginRole || m.role}</span>
+                                {canRevoke && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRevokeCompany(m.id, m.name)}
+                                    title={`Revoke ${m.name}`}
+                                    aria-label={`Revoke access to ${m.name}`}
+                                    style={{ border: 'none', background: 'none', color: '#dc2626', cursor: 'pointer', padding: 2, display: 'inline-flex' }}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="xp-employee-profile-muted" style={{ marginTop: 6, fontSize: 12.5 }}>
+                        {companyInfo.hasLoginAccount
+                          ? 'Assigned to current workspace.'
+                          : 'Create a login account first to grant multi-company access.'}
+                      </p>
+                    )}
+                    {isSuperAdmin && companyInfo.companies.length <= 1 && (
+                      <p className="xp-employee-profile-muted" style={{ marginTop: 6, fontSize: 12 }}>
+                        Add another company from the bottom-left workspace menu to share access.
+                      </p>
+                    )}
+                  </section>
+                )}
               </aside>
             </div>
           </div>
         )}
       </main>
+
+      <Modal open={grantOpen} onClose={() => setGrantOpen(false)} title={`Grant Company Access — ${name || ''}`}>
+        <form onSubmit={handleGrantCompany} className="xp-stack" style={{ gap: 14 }}>
+          <p className="xp-muted" style={{ margin: 0, fontSize: 13 }}>
+            Allow <strong>{details.work_email || employee?.email}</strong> to sign into another company using their existing password. They will see a <strong>Choose company</strong> picker after login.
+          </p>
+          <Select
+            id="gc-company"
+            label="Target Company"
+            required
+            value={grantForm.targetCompanyId}
+            onChange={(e) => setGrantForm((f) => ({ ...f, targetCompanyId: e.target.value }))}
+            options={grantableCompanies.map((c) => ({ value: c.id, label: c.name }))}
+          />
+          <Select
+            id="gc-role"
+            label="Role in Target Company"
+            value={grantForm.role}
+            onChange={(e) => setGrantForm((f) => ({ ...f, role: e.target.value }))}
+            options={['Employee', 'Admin', 'Super Admin']}
+          />
+          <div className="xp-row" style={{ justifyContent: 'flex-end', gap: 10 }}>
+            <Button variant="secondary" onClick={() => setGrantOpen(false)} disabled={savingGrant}>Cancel</Button>
+            <Button type="submit" loading={savingGrant}>Grant Access</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Bell, Building2, CreditCard, Flag, HelpCircle, LogOut, MessageSquare,
-  Settings, ShieldCheck, User,
+  Bell, Building2, Check, CreditCard, Flag, HelpCircle, LogOut, MessageSquare,
+  Plus, Settings, ShieldCheck, User,
 } from 'lucide-react';
 import { api } from '../api/client.js';
-import { Avatar, Modal } from '../components/ui/UIKit.jsx';
+import { Avatar, Button, Input, Modal } from '../components/ui/UIKit.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import '../styles/dashboard-sidebar.scss';
 import '../styles/dashboard-header.scss';
@@ -50,7 +50,7 @@ function matchesPath(pathname, path) {
 }
 
 export default function DashboardLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, applyAuthResult, showToast } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => {
@@ -63,6 +63,11 @@ export default function DashboardLayout() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [subscriptionOpen, setSubscriptionOpen] = useState(false);
   const [company, setCompany] = useState(null);
+  const [myCompanies, setMyCompanies] = useState([]);
+  const [switchingCompanyId, setSwitchingCompanyId] = useState('');
+  const [addCompanyOpen, setAddCompanyOpen] = useState(false);
+  const [creatingCompany, setCreatingCompany] = useState(false);
+  const [newCompany, setNewCompany] = useState({ name: '', legalName: '', sector: 'Technology', mobile: '' });
   const [unread, setUnread] = useState(0);
   const profileRef = useRef(null);
   const companyButtonRef = useRef(null);
@@ -75,8 +80,58 @@ export default function DashboardLayout() {
     api.get('/api/v1/hrms/settings/company', { signal: controller.signal })
       .then(({ data }) => setCompany(data?.company || null))
       .catch(() => {});
+    api.get('/api/v1/auth/resource/my-companies', { signal: controller.signal })
+      .then(({ data }) => {
+        if (data?.success && Array.isArray(data.companies)) setMyCompanies(data.companies);
+      })
+      .catch(() => {});
     return () => controller.abort();
-  }, [user]);
+  }, [user?.companyId]);
+
+  async function handleSwitchCompany(targetId) {
+    if (!targetId || String(targetId) === String(user?.companyId) || switchingCompanyId) return;
+    setSwitchingCompanyId(targetId);
+    try {
+      const { data } = await api.post('/api/v1/auth/resource/switch-company', { companyId: targetId });
+      if (!data?.success) {
+        showToast(data?.message || 'Could not switch company.', 'error');
+        return;
+      }
+      applyAuthResult({ ...data, mfaVerified: true });
+      if (Array.isArray(data.companies)) setMyCompanies(data.companies);
+      setProfileMenuOpen(false);
+      showToast(`Switched to ${data.user?.companyName || 'company'}.`, 'success');
+      navigate('/dashboard');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Could not switch company.', 'error');
+    } finally {
+      setSwitchingCompanyId('');
+    }
+  }
+
+  async function handleCreateCompany(event) {
+    event.preventDefault();
+    if (!newCompany.name.trim() || creatingCompany) return;
+    setCreatingCompany(true);
+    try {
+      const { data } = await api.post('/api/v1/hrms/settings/companies', newCompany);
+      if (!data?.success) {
+        showToast(data?.message || 'Could not create company.', 'error');
+        return;
+      }
+      applyAuthResult({ ...data, mfaVerified: true });
+      if (Array.isArray(data.companies)) setMyCompanies(data.companies);
+      setAddCompanyOpen(false);
+      setProfileMenuOpen(false);
+      setNewCompany({ name: '', legalName: '', sector: 'Technology', mobile: '' });
+      showToast(`Created & switched to ${data.company?.name}.`, 'success');
+      navigate('/dashboard');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Could not create company.', 'error');
+    } finally {
+      setCreatingCompany(false);
+    }
+  }
 
   useEffect(() => {
     const fetchUnread = () => {
@@ -231,6 +286,47 @@ export default function DashboardLayout() {
                   <span className="dropdownUserName">{user?.fullName || 'User'}</span>
                   <span className="dropdownUserEmail">{user?.email}</span>
                 </div>
+                {(myCompanies.length > 1 || user?.isSuperAdmin) && (
+                  <>
+                    <div className="dropdownDivider" />
+                    <div style={{ padding: '4px 12px 2px', fontSize: 11, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#8e8e93' }}>
+                      Companies
+                    </div>
+                    {myCompanies.map((c) => {
+                      const active = String(c.id) === String(user?.companyId);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className="dropdownItem"
+                          disabled={Boolean(switchingCompanyId)}
+                          onClick={() => handleSwitchCompany(c.id)}
+                          style={{ justifyContent: 'space-between' }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <Building2 size={15} className="dropdownIcon" aria-hidden="true" />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+                          </span>
+                          {active && <Check size={14} style={{ color: '#007aff', flexShrink: 0 }} aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                    {user?.isSuperAdmin && (
+                      <button
+                        type="button"
+                        className="dropdownItem"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setAddCompanyOpen(true);
+                        }}
+                        style={{ color: '#007aff', fontWeight: 600 }}
+                      >
+                        <Plus size={15} className="dropdownIcon" style={{ color: '#007aff' }} aria-hidden="true" />
+                        Add Company
+                      </button>
+                    )}
+                  </>
+                )}
                 <div className="dropdownDivider" />
                 {workspaceLink(WORKSPACE_LINKS[0])}
                 <button type="button" className="dropdownItem" onClick={openSubscription}>
@@ -253,6 +349,53 @@ export default function DashboardLayout() {
 
       <Modal open={subscriptionOpen} onClose={() => setSubscriptionOpen(false)} title="Subscription">
         <p>Contact your workspace administrator for subscription details.</p>
+      </Modal>
+
+      <Modal open={addCompanyOpen} onClose={() => setAddCompanyOpen(false)} title="Add New Company">
+        <form onSubmit={handleCreateCompany} className="xp-stack" style={{ gap: 14 }}>
+          <p className="xp-muted" style={{ margin: 0, fontSize: 13 }}>
+            Create a separate legal entity with its own employees, working sites, attendance, and payroll.
+          </p>
+          <Input
+            id="nc-name"
+            label="Company Name"
+            placeholder="e.g. RNS Engineering Pte. Ltd."
+            value={newCompany.name}
+            onChange={(e) => setNewCompany((c) => ({ ...c, name: e.target.value }))}
+            required
+          />
+          <Input
+            id="nc-legal"
+            label="Legal Entity Name"
+            placeholder="Optional (defaults to Company Name)"
+            value={newCompany.legalName}
+            onChange={(e) => setNewCompany((c) => ({ ...c, legalName: e.target.value }))}
+          />
+          <div className="xp-grid-2">
+            <Input
+              id="nc-sector"
+              label="Sector / Industry"
+              placeholder="e.g. Construction"
+              value={newCompany.sector}
+              onChange={(e) => setNewCompany((c) => ({ ...c, sector: e.target.value }))}
+            />
+            <Input
+              id="nc-mobile"
+              label="Phone (Optional)"
+              placeholder="+65 6123 4567"
+              value={newCompany.mobile}
+              onChange={(e) => setNewCompany((c) => ({ ...c, mobile: e.target.value }))}
+            />
+          </div>
+          <div className="xp-row" style={{ justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+            <Button variant="secondary" onClick={() => setAddCompanyOpen(false)} disabled={creatingCompany}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={creatingCompany}>
+              Create &amp; Switch
+            </Button>
+          </div>
+        </form>
       </Modal>
 
       <main className="xp-dash-main">
@@ -279,7 +422,7 @@ export default function DashboardLayout() {
               </Link>
             </div>
           </header>
-          <div key={location.pathname} className="xp-page-enter">
+          <div key={`${user?.companyId || 'default'}-${location.pathname}`} className="xp-page-enter">
             <Outlet />
           </div>
         </div>
